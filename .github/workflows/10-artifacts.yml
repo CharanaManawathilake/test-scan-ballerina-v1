@@ -78,13 +78,13 @@ jobs:
       security-events: write
     steps:
       - uses: actions/checkout@v7
+      # Not uploaded to code scanning, which takes a category once per job and would stop the second use before its artifact.
       - id: one
         uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
           category: twice
-          platforms: github-code-scanning
           artifacts: true
       - id: two
         continue-on-error: true

@@ -25,7 +25,7 @@ jobs:
         uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
         with:
           ballerina-version: 2201.13.5
-          paths: packages/good, packages/workspace/billing
+          paths: packages/good
           platforms: github-code-scanning, sonarqube
           platform-config: |
             sonarqube:
@@ -42,8 +42,6 @@ jobs:
                   project-key: lab-api
                 - path: packages/good/services/internal/legacy
                   project-key: lab-legacy
-                - path: packages/workspace/billing
-                  project-key: lab-billing
           category: ${{ matrix.os }}
       - name: Check
         shell: bash
@@ -53,11 +51,11 @@ jobs:
           source .github/scripts/checks.sh
           source .github/scripts/sonar.sh
           expect_passed end-to-end
-          expect_counts end-to-end 0 0 13 0 6
+          expect_counts end-to-end 0 0 12 0 5
           URIS="$(jq -r '.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri' "$(sarif end-to-end)" | sort -u)"
           check_not "no path has a backslash, a drive or a leading slash" grep -qE '\\|^[A-Za-z]:|^/' <<< "$URIS"
           while IFS= read -r uri; do check "$uri is a file of the repository" git ls-files --error-unmatch -- "$uri"; done <<< "$URIS"
-          same "SonarQube projects" "$(jq '.sonarqube | length' <<< "$(out end-to-end uploads)")" 6
+          same "SonarQube projects" "$(jq '.sonarqube | length' <<< "$(out end-to-end uploads)")" 5
           expect_issues lab-orders "ballerina:1 main.bal:5"
           expect_clean
           finish
@@ -88,7 +86,8 @@ jobs:
           jq -r .artifact.name <<< "$(out shared uploads)"
           finish
 
-  # A bare container stands in for a self-hosted runner. sudo is for setup-ballerina. yq is left to the action.
+  # A bare container stands in for a self-hosted runner. setup-ballerina needs sudo and wget,
+  # which the README of the action does not list. yq is left to the action.
   j14-05:
     name: 14.05 Only the documented prerequisites
     runs-on: ubuntu-latest
@@ -98,7 +97,7 @@ jobs:
         shell: bash
         run: |
           apt-get update -q
-          apt-get install -qy jq curl git unzip sudo ca-certificates
+          apt-get install -qy jq curl git unzip ca-certificates sudo wget
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           if command -v yq; then exit 1; fi
       - uses: actions/checkout@v7

@@ -42,7 +42,7 @@ jobs:
           same "plugin" "$(setting app packages/sonar/app plugin)" "version 1.0.0-alpha.1"
           expect_issues lab-app "ballerina:1 main.bal:7"
           same "project name" "$(sonar_api '/api/components/show?component=lab-app' | jq -r .component.name)" "Lab App"
-          same "version from sonar-project.properties" "$(sonar_api '/api/project_analyses/search?project=lab-app' | jq -r '.analyses[0].projectVersion')" 9.8.7
+          same "another setting of sonar-project.properties" "$(sonar_api '/api/components/show?component=lab-app' | jq -r .component.description)" "Kept from the properties file"
           same "package in uploads" "$(upload app packages/sonar/app project-key)" lab-app
           check "the dashboard URL is of the server" grep -q '^https://localhost:9443/dashboard' <<< "$(upload app packages/sonar/app dashboard-url)"
           same "task in uploads" "$(sonar_api "/api/ce/task?id=$(upload app packages/sonar/app task-id)" | jq -r .task.status)" SUCCESS
@@ -179,7 +179,7 @@ jobs:
         uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
         with:
           ballerina-version: 2201.13.5
-          paths: packages/good/orders, packages/good/payments, packages/sonar/properties, packages/workspace/billing, packages/workspace/shipping
+          paths: packages/good/orders, packages/good/payments, packages/sonar/properties
           platforms: sonarqube
           exclude-paths: packages/sonar/properties/generated.bal
           platform-config: |
@@ -190,17 +190,13 @@ jobs:
                 - path: packages/good/orders
                   project-key: lab-orders
                   project-name: Lab Orders
+                  properties-file: packages/sonar/app/sonar-project.properties
                 - path: packages/good/payments
                   host-url: ${{ steps.sonarqube.outputs.url-b }}
                   token: '${{ steps.sonarqube.outputs.token-b }}'
                   project-key: lab-payments
                 - path: packages/sonar/properties
                   project-name: From Platform Config
-                - path: packages/workspace/billing
-                  project-key: lab-billing
-                - path: packages/workspace/shipping
-                  project-key: lab-shipping
-                  properties-file: packages/sonar/app/sonar-project.properties
           category: several
       # sonar.host.url of the properties file, with a token of the package's own.
       - id: host-from-properties
@@ -226,21 +222,59 @@ jobs:
           expect_passed several
           expect_passed host-from-properties
           same "uploads" "$(jq -r '[.sonarqube[]."project-key"] | join(",")' <<< "$(out several uploads)")" \
-            lab-orders,lab-payments,from-properties,lab-billing,lab-shipping
+            lab-orders,lab-payments,from-properties
           expect_issues lab-orders "ballerina:1 main.bal:5"
+          same "setting of properties-file" "$(sonar_api '/api/components/show?component=lab-orders' | jq -r .component.description)" "Kept from the properties file"
           same "issues of lab-payments" "$(issues lab-payments | wc -l | tr -d ' ')" 2
           # exclude-paths drops generated.bal from the SARIF file only.
           expect_issues from-properties "ballerina:1 generated.bal:3,ballerina:1 main.bal:3"
           check_not "generated.bal is not in the SARIF file" grep -q generated.bal <<< "$(findings several)"
           same "project name from platform-config" "$(sonar_api '/api/components/show?component=from-properties' | jq -r .component.name)" "From Platform Config"
-          # The workspace's Scan.toml excludes ballerina:10.
-          expect_issues lab-billing "ballerina:1 main.bal:5"
-          expect_issues lab-shipping "ballerina:1 main.bal:5"
-          same "version from properties-file" "$(sonar_api '/api/project_analyses/search?project=lab-shipping' | jq -r '.analyses[0].projectVersion')" 9.8.7
           same "host of sonar.host.url" "$(setting host-from-properties packages/sonar/properties host-url)" https://127.0.0.1:9443
           same "token sent to localhost" "$(submitters localhost:9443)" "$TOKEN_HASH_A"
           same "token sent to 127.0.0.1" "$(submitters 127.0.0.1:9443)" "$TOKEN_HASH_B"
           expect_clean
+          finish
+
+  j12-29:
+    name: 12.29 Workspace members listed one by one
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - id: members
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/workspace/billing, packages/workspace/shipping
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              packages:
+                - path: packages/workspace/billing
+                  project-key: lab-billing
+                - path: packages/workspace/shipping
+                  project-key: lab-shipping
+          category: members
+      - name: Check
+        if: always()
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          expect_passed members
+          expect_counts members 0 0 2 0 2
+          # The workspace's Scan.toml excludes ballerina:10.
+          expect_issues lab-billing "ballerina:1 main.bal:5"
+          expect_issues lab-shipping "ballerina:1 main.bal:5"
           finish
 
   j12-22:

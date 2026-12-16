@@ -42,6 +42,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # Code scanning takes a category once per job, so the second upload fails. A read-only token does not: it can upload in a pull request.
+      - id: first
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: scenarios
+          exclude-paths: scenarios/suppressions/**
+          platforms: github-code-scanning
+          category: denied
       - id: denied
         continue-on-error: true
         uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1

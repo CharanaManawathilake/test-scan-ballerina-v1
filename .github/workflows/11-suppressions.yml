@@ -1,0 +1,84 @@
+name: 11 In-source suppressions
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j11-01:
+    name: 11.01 Counts, gate and annotations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/suppressed
+          fail-on-severity: low
+          fail-on-count: 2
+          annotations: true
+          category: scan
+      # [suppression] enabled = false in Scan.toml.
+      - id: turned-off
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/suppressed-off
+          category: turned-off
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          expect_counts scan 0 0 1 1 1
+          same "counted findings" "$(jq -r 'map("\(.file):\(.line)") | join(",")' "$(work scan)/findings.json")" packages/suppressed/main.bal:7
+          check "the job summary has the suppressed count" grep -rqiE 'suppressed' "$RUNNER_TEMP/_runner_file_commands"
+          expect_counts turned-off 0 0 2 0 1
+          finish
+
+  # Both calls pass with a warning. An upload not processed within 180 seconds cannot be provoked.
+  j11-07:
+    name: 11.07 Alerts that cannot be read or changed
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/suppressed
+          category: scan
+      # The scripts of the action, to run one of them on its own. .gitignore has .scan-work.
+      - uses: actions/checkout@v7
+        with:
+          repository: ballerina-platform/scan-ballerina
+          ref: v1.0.0-alpha.1
+          path: .scan-work
+      - name: Update the alerts with a token that cannot
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: true
+          SCAN_PATH: packages/suppressed
+        run: |
+          WORK="$(ls -d "$RUNNER_TEMP"/scan-ballerina-scan-*)"
+          update() { SCAN_WORK_DIR="$WORK" SUPPRESSED_COUNT=1 CATEGORY="$1" SARIF_ID="$2" GITHUB_TOKEN="$3" bash .scan-work/scripts/dismiss-alerts.sh; }
+          update unlisted '' not-a-token
+          jq -ce '."left-open" == 1' "$WORK/alerts.json"
+          update unprocessed 00000000-0000-0000-0000-000000000000 "$TOKEN"
+          jq -ce '.error' "$WORK/alerts.json"
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          finish

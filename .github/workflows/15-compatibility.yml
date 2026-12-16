@@ -1,0 +1,112 @@
+name: 15 Compatibility
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  parity:
+    name: 15.01 Scan the parity package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ballerina: 2201.12.12
+            tool: 1.0.0
+          - ballerina: 2201.13.5
+            tool: 1.1.0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: parity
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: ${{ matrix.ballerina }}
+          paths: packages/parity
+          tool-version: ${{ matrix.tool }}
+          category: parity
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed parity
+          jq -r '.[] | [.rule, .file, .line, .column, ."end-line", ."end-column", .severity, .message] | @tsv' "$(work parity)/findings.json" \
+            | grep -vE '^ballerina:(13|14)	' | sort > "$RUNNER_TEMP/findings.tsv"
+          cat "$RUNNER_TEMP/findings.tsv"
+          finish
+      - uses: actions/upload-artifact@v7
+        with:
+          name: findings-${{ matrix.tool }}
+          path: ${{ runner.temp }}/findings.tsv
+
+  compare:
+    name: 15.01 Compare the findings of 1.0 and 1.1
+    needs: parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: findings-*
+          path: ${{ runner.temp }}/findings
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          same "findings of 1.0.0" "$(wc -l < "$RUNNER_TEMP/findings/findings-1.0.0/findings.tsv" | tr -d ' ')" 6
+          if diff "$RUNNER_TEMP"/findings/findings-{1.0.0,1.1.0}/findings.tsv; then ok "both report the same findings"; else fail "the findings differ"; fi
+          finish
+
+  before:
+    name: 15.03 v0 before the upgrade
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: upgrade
+        uses: ballerina-platform/scan-ballerina@v0
+        env:
+          BALLERINA_DEV_CENTRAL: false
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          tool-version: 0.14.0
+          category: upgrade
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed upgrade
+          same "scan tool" "$(active_tool)" 0.14.0
+          expect_counts upgrade 0 0 6 0 1
+          finish
+
+  # The job above with only the documented change, tool-version.
+  after:
+    name: 15.03 v1 after the upgrade
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: upgrade
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          tool-version: 1.1.0
+          category: upgrade
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed upgrade
+          same "scan tool" "$(active_tool)" 1.1.0
+          expect_counts upgrade 0 0 6 0 1
+          finish

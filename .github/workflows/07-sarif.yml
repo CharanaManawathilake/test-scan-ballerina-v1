@@ -1,0 +1,95 @@
+name: 07 SARIF merge and output
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j07-01:
+    name: 07.01 One valid SARIF file
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good, packages/workspace, packages/suppressed, packages/severity
+          category: scan
+      - name: Validate it against the SARIF 2.1.0 schema
+        shell: bash
+        env:
+          SARIF: ${{ steps.scan.outputs.sarif-file }}
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/sarif-schema.json" https://json.schemastore.org/sarif-2.1.0.json
+          pipx run check-jsonschema --schemafile "$RUNNER_TEMP/sarif-schema.json" "$SARIF"
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          SARIF="$(sarif scan)"
+          same "version" "$(jq -r .version "$SARIF")" 2.1.0
+          same "runs" "$(jq '.runs | length' "$SARIF")" 1
+          expect_counts scan 1 1 15 1 10
+          URIS="$(jq -r '.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri' "$SARIF" | sort -u)"
+          while IFS= read -r uri; do check "$uri is a file of the repository" git ls-files --error-unmatch -- "$uri"; done <<< "$URIS"
+          same "results without a suppressions array" "$(jq '[.runs[0].results[] | select(.suppressions | type != "array")] | length' "$SARIF")" 0
+          same "suppression" "$(jq -r '[.runs[0].results[] | select(.suppressions | length > 0) | .suppressions[0] | .kind + ": " + .justification] | join(",")' "$SARIF")" \
+            "inSource: Literal input that always parses"
+          same "levels of the rules" "$(jq -r '[.runs[0].results[] | select(.ruleId | IN("ballerina:13", "ballerina:14", "ballerina:7")) | .ruleId + "=" + (.level // "")] | unique | join(",")' "$SARIF")" \
+            ballerina:13=error,ballerina:14=warning,ballerina:7=note
+          finish
+
+  j07-02:
+    name: 07.02 Severities and default levels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The scripts of the action, to run one of them on its own. .gitignore has .scan-work.
+      - uses: actions/checkout@v7
+        with:
+          repository: ballerina-platform/scan-ballerina
+          ref: v1.0.0-alpha.1
+          path: .scan-work
+      # Two findings of each severity: one with the level, and one that takes it from its rule, or warning without one.
+      - name: Merge a report that has every level
+        id: merge
+        shell: bash
+        env:
+          SCAN_WORK_DIR: ${{ runner.temp }}/crafted
+          CATEGORY: crafted
+          SUPPRESSIONS: true
+        run: |
+          mkdir -p "$SCAN_WORK_DIR/reports"
+          echo '[{"path": "some/package", "kind": "package"}]' > "$SCAN_WORK_DIR/units.json"
+          jq -n '
+            def result($rule; $level): {ruleId: $rule, message: {text: "\($rule) \($level)"},
+              locations: [{physicalLocation: {artifactLocation: {uri: "main.bal"}, region: {startLine: 1}}}]}
+              + (if $level then {level: $level} else {} end);
+            {version: "2.1.0", runs: [{
+              tool: {driver: {name: "Ballerina Scan Tool", rules: [
+                {id: "lab:1", defaultConfiguration: {level: "error"}},
+                {id: "lab:2", defaultConfiguration: {level: "note"}},
+                {id: "lab:3"}]}},
+              results: [result("lab:3"; "error"), result("lab:3"; "warning"), result("lab:3"; "note"), result("lab:3"; "none"),
+                result("lab:1"; null), result("lab:2"; null), result("lab:3"; null)]}]}
+          ' > "$SCAN_WORK_DIR/reports/0.sarif"
+          bash .scan-work/scripts/merge-sarif.sh
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_out merge high-count 2
+          expect_out merge medium-count 2
+          expect_out merge low-count 2
+          expect_out merge total-count 6
+          expect_out merge suppressed-count 0
+          same "severities" "$(jq -r 'map(.severity) | join(",")' "$RUNNER_TEMP/crafted/results.json")" high,medium,low,none,high,low,medium
+          same "paths" "$(jq -r 'map(.file) | unique | join(",")' "$RUNNER_TEMP/crafted/results.json")" some/package/main.bal
+          finish

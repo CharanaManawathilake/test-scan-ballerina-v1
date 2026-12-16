@@ -1,0 +1,62 @@
+name: 08 Code scanning in a pull request
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [scenarios/pull-request/**]
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  # A dispatch on main gives code scanning the analysis it compares the pull request with.
+  j08-05:
+    name: 08.05 Findings of a pull request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: pull-request
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/severity/medium, scenarios
+          exclude-paths: scenarios/suppressions/**
+          platforms: github-code-scanning
+          category: pull-request
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed pull-request
+          check "the findings were uploaded" jq -e '."github-code-scanning"."sarif-id"' <<< "$(out pull-request uploads)"
+          finish
+
+  j13-04:
+    name: 13.04 Failed upload in a pull request
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: denied
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: scenarios
+          exclude-paths: scenarios/suppressions/**
+          platforms: github-code-scanning
+          category: denied
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          same "denied: outcome" "$(outcome denied)" failure
+          expect_out denied result error
+          finish

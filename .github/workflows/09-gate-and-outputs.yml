@@ -1,0 +1,240 @@
+name: 09 Gate, outputs, job summary and annotations
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j09-01:
+    name: 09.01 No gate, and counts that match the SARIF file
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/severity, packages/suppressed
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          expect_counts scan 1 1 1 1 3
+          level() { jq --arg l "$1" '[.runs[0].results[] | select(.level == $l and (.suppressions | length) == 0)] | length' "$(sarif scan)"; }
+          expect_out scan high-count "$(level error)"
+          expect_out scan medium-count "$(level warning)"
+          expect_out scan low-count "$(level note)"
+          expect_out scan suppressed-count "$(jq '[.runs[0].results[] | select(.suppressions | length > 0)] | length' "$(sarif scan)")"
+          finish
+
+  j09-02:
+    name: 09.02 fail-on-severity and fail-on-count
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: high-on-medium
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/severity/medium
+          fail-on-severity: high
+          category: high-on-medium
+      - id: high-on-high
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/severity
+          fail-on-severity: high
+          category: high-on-high
+      - id: medium-on-medium
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/severity/medium
+          fail-on-severity: medium
+          category: medium-on-medium
+      - id: medium-on-low
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          fail-on-severity: medium
+          category: medium-on-low
+      # 1 and 2 findings: the gate counts the packages together.
+      - id: count-reached
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders, packages/good/payments
+          fail-on-severity: low
+          fail-on-count: 3
+          category: count-reached
+      - id: count-not-reached
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders, packages/good/payments
+          fail-on-severity: low
+          fail-on-count: 4
+          category: count-not-reached
+      - id: count-after-exclude
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders, packages/good/payments
+          fail-on-severity: low
+          fail-on-count: 3
+          exclude-paths: packages/good/orders
+          category: count-after-exclude
+      - id: count-after-suppression
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/suppressed
+          fail-on-severity: low
+          fail-on-count: 2
+          category: count-after-suppression
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          for id in high-on-medium medium-on-low count-not-reached count-after-exclude count-after-suppression; do expect_passed "$id"; done
+          for id in high-on-high medium-on-medium count-reached; do
+            same "$id: outcome" "$(outcome "$id")" failure
+            expect_out "$id" result failed
+            check "$id: the SARIF file was written" test -s "$(sarif "$id")"
+          done
+          expect_counts count-reached 0 0 3 0 2
+          finish
+
+  j09-04:
+    name: 09.04 Findings uploaded before the gate fails
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: gate
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: github-code-scanning
+          artifacts: true
+          fail-on-severity: low
+          category: gate
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_out gate result failed
+          check "the findings were uploaded" jq -e '."github-code-scanning"."sarif-id"' <<< "$(out gate uploads)"
+          check "the artifact was saved" jq -e '.artifact.url' <<< "$(out gate uploads)"
+          finish
+
+  # This job is meant to fail. Its check step passes.
+  j09-07:
+    name: 09.07 Outputs read after a failure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          fail-on-severity: low
+          category: scan
+      - name: Check
+        if: always()
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          same "scan: outcome" "$(outcome scan)" failure
+          expect_out scan result failed
+          expect_counts scan 0 0 1 0 1
+          finish
+
+  j09-08:
+    name: 09.08 Job summary on and off
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: with-summary
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/suppressed
+          fail-on-severity: low
+          fail-on-count: 2
+          artifacts: true
+          category: with-summary
+      - id: without-summary
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/suppressed
+          job-summary: false
+          category: without-summary
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          DIR="$RUNNER_TEMP/_runner_file_commands"
+          SUMMARY="$(grep -rlF '### ✅ bal scan: with-summary' "$DIR" | head -n1)"
+          check "job-summary: true writes the summary" test -n "$SUMMARY"
+          cat "$SUMMARY"
+          check "it has the count of low findings" grep -qF '| Low | 1 |' "$SUMMARY"
+          check "it has the suppressed count" grep -qiE 'suppressed' "$SUMMARY"
+          check "it has the gate" grep -qiE 'gate.*low' "$SUMMARY"
+          check "it has the artifact" grep -qF 'Saved the SARIF file as the artifact' "$SUMMARY"
+          check_not "job-summary: false writes none" grep -rqF 'bal scan: without-summary' "$DIR"
+          finish
+
+  # packages/many has 15 low findings. GitHub shows 10 annotations of each level for a step.
+  j09-09:
+    name: 09.09 Annotations of every finding and beyond the limits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: annotated
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/severity, packages/many
+          annotations: true
+          category: annotated
+      - id: not-annotated
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/payments
+          annotations: false
+          category: not-annotated
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_counts annotated 1 1 15 0 3
+          expect_counts not-annotated 0 0 2 0 1
+          finish

@@ -1,0 +1,177 @@
+name: 16 README examples
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j16-03:
+    name: 16.03 GitHub code scanning
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good
+          platforms: github-code-scanning
+          category: readme-code-scanning
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          finish
+
+  sonarqube:
+    name: 16.03 SonarQube
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: '${{ steps.sonarqube.outputs.url-a }}'
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: my-project
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          expect_passed scan
+          expect_issues my-project "ballerina:1 main.bal:5"
+          finish
+
+  consumer:
+    name: 16.03 Any other SARIF consumer and the artifact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good
+          artifacts: true
+          category: scan
+      - name: Send the file
+        shell: bash
+        run: 'jq -e ".runs[0].results | length > 0" "${{ steps.scan.outputs.sarif-file }}"'
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          finish
+
+  gate:
+    name: 16.03 Gate on findings
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: medium
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good
+          platforms: github-code-scanning
+          category: readme-gate
+          fail-on-severity: medium
+          fail-on-count: 5
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed medium
+          finish
+
+  audit:
+    name: 16.03 Audit without suppressions and with annotations
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: audit
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/suppressed
+          platforms: github-code-scanning
+          suppressions: false
+          category: readme-audit
+      - id: annotated
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good
+          platforms: github-code-scanning
+          annotations: true
+          category: readme-annotations
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed audit
+          expect_counts audit 0 0 2 0 1
+          expect_passed annotated
+          finish
+
+  # This job is meant to fail, after it printed "Result failed, 1 high".
+  outputs:
+    name: 16.03 Outputs after a failure
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/severity
+          platforms: github-code-scanning
+          category: readme-outputs
+          fail-on-severity: high
+      - name: Read the outputs
+        if: always()
+        shell: bash
+        env:
+          RESULT: ${{ steps.scan.outputs.result }}
+          HIGH: ${{ steps.scan.outputs.high-count }}
+        run: 'echo "Result $RESULT, $HIGH high"'

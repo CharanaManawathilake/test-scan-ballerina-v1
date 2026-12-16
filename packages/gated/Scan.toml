@@ -1,0 +1,3 @@
+# The action turns this gate off, or every scan of this package would fail.
+[gate]
+failOnSeverity = "LOW"

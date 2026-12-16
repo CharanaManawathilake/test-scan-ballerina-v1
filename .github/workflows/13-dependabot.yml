@@ -1,0 +1,53 @@
+name: 13 Dependabot
+on:
+  push:
+    branches: [dependabot/**]
+  pull_request:
+    paths: [.github/workflows/dependabot-target.yml]
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j13-02:
+    name: 13.02 Scan a Dependabot branch
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: restricted
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/suppressed
+          platforms: github-code-scanning, sonarqube
+          artifacts: true
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: '${{ secrets.LAB_SONAR_TOKEN }}'
+              project-key: restricted
+          category: restricted
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed restricted
+          check "the SARIF file was written" test -s "$(sarif restricted)"
+          check "the artifact was saved" jq -e '.artifact.name' <<< "$(out restricted uploads)"
+          check_not "SonarQube was skipped" jq -e 'has("sonarqube")' <<< "$(out restricted uploads)"
+          if jq -e '."github-code-scanning"."sarif-id"' <<< "$(out restricted uploads)" > /dev/null; then
+            echo "CODE SCANNING: uploaded"
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            fail "a pull_request run must upload"
+          else
+            echo "CODE SCANNING: skipped"
+          fi
+          finish

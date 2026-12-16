@@ -1,0 +1,5 @@
+target/
+.scannerwork/
+*.jar
+*.class
+.scan-work/

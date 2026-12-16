@@ -1,0 +1,186 @@
+name: 05 Options passed to bal scan
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j05-01:
+    name: 05.01 SARIF report without the gate of Scan.toml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/spy-bal
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/gated, packages/good/orders
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          grep ' bal scan ' "$RUNNER_TEMP/bal-calls.log"
+          expect_passed scan
+          expect_counts scan 0 0 2 0 2
+          same "bal scan runs" "$(grep -cE ' bal scan --report=sarif --exclude-tests=true --fail-on-severity=NONE$' "$RUNNER_TEMP/bal-calls.log")" 2
+          check "bal scan warns about the gate" grep -rqE -- '--fail-on-severity=NONE overrides \[gate\]' "$(work scan)/logs"
+          finish
+
+  j05-02:
+    name: 05.02 exclude-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: excluded
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/with-tests
+          category: excluded
+      - id: included
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/with-tests
+          exclude-tests: false
+          category: included
+      - id: configured
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/tests-configured
+          category: configured
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_findings excluded "ballerina:1 packages/with-tests/main.bal"
+          expect_counts excluded 0 0 1 0 1
+          expect_findings included "ballerina:1 packages/with-tests/main.bal,ballerina:1 packages/with-tests/modules/util/tests/util_test.bal suppressed,ballerina:1 packages/with-tests/tests/main_test.bal"
+          expect_counts included 0 0 2 1 1
+          expect_findings configured "ballerina:1 packages/tests-configured/main.bal"
+          check "bal scan warns about [analysis] excludeTests" \
+            grep -qE -- '--exclude-tests=true overrides \[analysis\] excludeTests' "$(work configured)/logs/scan-0.log"
+          finish
+
+  # The packages have findings of ballerina:1 and ballerina:10, and more in packages/good/single.
+  j05-03:
+    name: 05.03 include-rules and exclude-rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: include
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          include-rules: ballerina:1, ballerina:7
+          category: include
+      - id: exclude
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          exclude-rules: ballerina:1,ballerina:7
+          category: exclude
+      - id: include-added
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/ruled-include
+          include-rules: ballerina:10
+          category: include-added
+      - id: exclude-added
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/ruled-exclude
+          exclude-rules: ballerina:1
+          category: exclude-added
+      - id: include-conflict
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/ruled-exclude
+          include-rules: ballerina:1
+          category: include-conflict
+      - id: exclude-conflict
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/ruled-include
+          exclude-rules: ballerina:10
+          category: exclude-conflict
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          same "include: rules" "$(rules include)" ballerina:1,ballerina:7
+          same "exclude: rules" "$(rules exclude)" ballerina:10,ballerina:11,ballerina:2,ballerina:3
+          same "include-added: rules" "$(rules include-added)" ballerina:1,ballerina:10
+          same "exclude-added: rules" "$(rules exclude-added)" ''
+          expect_error include-conflict
+          expect_error exclude-conflict
+          finish
+
+  j05-05:
+    name: 05.05 suppressions false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/spy-bal
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/suppressed, packages/good/orders
+          suppressions: false
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          expect_counts scan 0 0 3 0 2
+          same "bal scan runs" "$(grep -c ' bal scan ' "$RUNNER_TEMP/bal-calls.log")" 2
+          same "runs with --ignore-suppressions" "$(grep -c ' bal scan .*--ignore-suppressions' "$RUNNER_TEMP/bal-calls.log")" 2
+          finish
+
+  j05-06:
+    name: 05.06 bal scan fails for one package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/broken, packages/good/orders, packages/good/payments
+          artifacts: true
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_error scan
+          same "bal scan logs" "$(ls "$(work scan)/logs" | wc -l | tr -d ' ')" 3
+          same "reports of the other packages" "$(ls "$(work scan)/reports" | wc -l | tr -d ' ')" 2
+          expect_out scan packages-scanned ''
+          expect_out scan uploads '{}'
+          finish

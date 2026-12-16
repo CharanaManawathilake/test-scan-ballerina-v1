@@ -1,0 +1,3 @@
+[[platform]]
+name = "sonarqube"
+path = "https://localhost:9443/files/sonar-platform-plugin.jar"

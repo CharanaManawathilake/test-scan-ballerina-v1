@@ -1,0 +1,12 @@
+# bal scan uses these entries only when --platforms names them, so the SARIF scan leaves this file
+# as it is, byte for byte.
+[[platform]]
+name = "other"
+path = "./other-platform.jar"
+
+[platform.settings]
+mode = "strict"
+
+[[platform]]
+name   =   "sonarqube"
+path = "./sonar-platform-plugin.jar"

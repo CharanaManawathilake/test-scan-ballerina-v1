@@ -1,0 +1,74 @@
+name: 11 Alerts and comments of suppressions
+# The branches main, no-comments* and comments-denied* are pushed by tools/action-lab.mjs of the playground.
+on:
+  push:
+    branches: [main]
+    paths: [scenarios/suppressions/**]
+  pull_request:
+    paths: [scenarios/suppressions/**]
+  workflow_dispatch:
+    inputs:
+      suppressions:
+        description: The suppressions input of the action.
+        default: 'true'
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+concurrency:
+  group: suppressions-${{ github.ref }}
+
+jobs:
+  j11-02:
+    name: 11.02 Scan the suppressions scenario
+    if: ${{ !startsWith(github.head_ref, 'comments-denied') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: suppressions
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: scenarios
+          exclude-paths: scenarios/pull-request/**
+          platforms: github-code-scanning
+          suppressions: ${{ inputs.suppressions != 'false' }}
+          suppression-comments: ${{ !startsWith(github.head_ref, 'no-comments') }}
+          category: suppressions
+      - name: Print what changed
+        shell: bash
+        run: |
+          WORK="$(ls -d "$RUNNER_TEMP"/scan-ballerina-suppressions-*)"
+          for file in alerts suppression-changes; do
+            [ ! -f "$WORK/$file.json" ] || echo "$file: $(jq -c . "$WORK/$file.json")"
+          done
+
+  j11-12:
+    name: 11.12 Comments without pull-requests write
+    if: startsWith(github.head_ref, 'comments-denied')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: suppressions
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: scenarios
+          exclude-paths: scenarios/pull-request/**
+          platforms: github-code-scanning
+          category: suppressions
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed suppressions
+          finish

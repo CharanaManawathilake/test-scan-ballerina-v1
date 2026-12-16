@@ -1,0 +1,135 @@
+name: 02 Ballerina DEV Central
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  # The variable is on the steps here. The other workflows set it for every job.
+  j02-01:
+    name: 02.01 DEV Central on a step
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: empty-tool
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        env:
+          BALLERINA_DEV_CENTRAL: true
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: empty-tool
+      - name: Check the empty tool-version
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed empty-tool
+          check "the scan tool $(active_tool) is 1.1.0 or later" at_least "$(active_tool)" 1.1.0
+          check "DEV Central picked it" test -s "$TOOLS/dev-central-scan-tool-for-ballerina-2201.13.5"
+          finish
+      - id: latest-tool
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        env:
+          BALLERINA_DEV_CENTRAL: true
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          tool-version: latest
+          category: latest-tool
+      - name: Check latest
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed latest-tool
+          same "scan tool" "$(active_tool)" "$(cat "$TOOLS/dev-central-latest-scan-tool")"
+          finish
+
+  j02-02:
+    name: 02.02 Ballerina still comes from Ballerina Central
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        env:
+          BALLERINA_DEV_CENTRAL: true
+        with:
+          ballerina-version: latest
+          paths: packages/good/orders
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          echo "DEV Central: $(curl -fsSL 'https://api.dev-central.ballerina.io/2.0/update-tool/distributions/latest?version=2201.0.0')"
+          same "Ballerina, the latest on Ballerina Central" "$(bal_version)" "$(curl -fsSL 'https://api.central.ballerina.io/2.0/update-tool/distributions/latest?version=2201.0.0' | jq -r .major)"
+          finish
+
+  j02-03:
+    name: 02.03 bal scan runs without the variable
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/spy-bal
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        env:
+          BALLERINA_DEV_CENTRAL: true
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/suppressed
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          cat "$RUNNER_TEMP/bal-calls.log"
+          expect_passed scan
+          check "bal tool pull runs with it" grep -qE '^DEV_CENTRAL=true .* bal tool pull' "$RUNNER_TEMP/bal-calls.log"
+          check "bal scan runs without it" grep -qE '^DEV_CENTRAL=unset .* bal scan' "$RUNNER_TEMP/bal-calls.log"
+          check_not "no bal scan runs with it" grep -qE '^DEV_CENTRAL=true .* bal scan' "$RUNNER_TEMP/bal-calls.log"
+          finish
+
+  # Until 1.x is on Ballerina Central, the second use fails there. With DEV Central's answer it would pass.
+  j02-04:
+    name: 02.04 Answers are kept apart per Central
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: dev
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        env:
+          BALLERINA_DEV_CENTRAL: true
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: dev
+      - id: central
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: central
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed dev
+          PICK="$(curl -fsSL -H 'User-Agent: 2201.13.5' -H 'Ballerina-Platform: java21' https://api.central.ballerina.io/2.0/registry/tools/scan | jq -r .version)"
+          same "kept answer of Ballerina Central" "$(cat "$TOOLS/scan-tool-for-ballerina-2201.13.5")" "$PICK"
+          case "$PICK" in
+            0.*) expect_error central ;;
+            *) expect_passed central ;;
+          esac
+          finish

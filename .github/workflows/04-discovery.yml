@@ -1,0 +1,245 @@
+name: 04 Package and workspace discovery
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  # Only packages/good is checked out, since other packages are broken on purpose.
+  j04-01:
+    name: 04.01 Every package of the repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            packages/good
+            .github
+      - name: Add packages to the directories that are skipped
+        shell: bash
+        run: |
+          for dir in target/copy build/copy .git/copy packages/good/orders/target/copy packages/good/services/build/copy; do
+            mkdir -p "$dir"
+            cp packages/good/orders/{Ballerina.toml,Dependencies.toml,main.bal} "$dir"
+          done
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: .
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          same "scanned packages" "$(jq -r 'map(.path) | sort | join(",")' "$(work scan)/units.json")" \
+            packages/good/orders,packages/good/payments,packages/good/services/api,packages/good/services/internal/legacy,packages/good/single
+          expect_counts scan 0 0 12 0 5
+          finish
+
+  j04-02:
+    name: 04.02 Newline and comma separated paths
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: newlines
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: |
+            packages/good/orders
+            packages/severity
+          category: newlines
+      - id: commas
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders,packages/severity , ./packages/good/orders/
+          category: commas
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          for id in newlines commas; do
+            expect_passed "$id"
+            expect_counts "$id" 1 1 1 0 3
+            same "$id: runs in the SARIF file" "$(jq '.runs | length' "$(sarif "$id")")" 1
+            expect_findings "$id" "ballerina:1 packages/good/orders/main.bal,ballerina:13 packages/severity/secrets/main.bal,ballerina:14 packages/severity/medium/main.bal"
+          done
+          finish
+
+  j04-03:
+    name: 04.03 exclude-paths
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: directory
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good
+          exclude-paths: packages/good/services
+          category: directory
+      # "*" does not reach services/internal/legacy, so only services/api is left out.
+      - id: one-star
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/services
+          exclude-paths: |
+            packages/good/*/api
+            packages/good/*/legacy
+          category: one-star
+      - id: two-stars
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/services
+          exclude-paths: packages/**/legacy
+          category: two-stars
+      - id: every-package
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good
+          exclude-paths: packages/good/**
+          category: every-package
+      # The package is scanned, and the findings of one of its files are dropped.
+      - id: one-file
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/with-tests
+          exclude-tests: false
+          exclude-paths: packages/with-tests/tests/*_test.bal
+          category: one-file
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          units() { jq -r 'map(.path) | sort | join(",")' "$(work "$1")/units.json"; }
+          same "directory: packages" "$(units directory)" packages/good/orders,packages/good/payments,packages/good/single
+          expect_counts directory 0 0 9 0 3
+          same "one-star: packages" "$(units one-star)" packages/good/services/internal/legacy
+          expect_counts one-star 0 0 2 0 1
+          same "two-stars: packages" "$(units two-stars)" packages/good/services/api
+          expect_counts two-stars 0 0 1 0 1
+          expect_out every-package result skipped
+          expect_findings one-file "ballerina:1 packages/with-tests/main.bal,ballerina:1 packages/with-tests/modules/util/tests/util_test.bal suppressed"
+          expect_counts one-file 0 0 1 1 1
+          check "one-file: the report of bal scan still has the excluded file" \
+            jq -e 'any(.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri; endswith("tests/main_test.bal"))' "$(work one-file)/reports/0.sarif"
+          finish
+
+  j04-05:
+    name: 04.05 A workspace is scanned once
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/spy-bal
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/workspace
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          same "bal scan runs" "$(grep -c ' bal scan ' "$RUNNER_TEMP/bal-calls.log")" 1
+          expect_counts scan 0 0 2 0 2
+          expect_findings scan "ballerina:1 packages/workspace/billing/main.bal,ballerina:1 packages/workspace/shipping/main.bal"
+          finish
+
+  j04-06:
+    name: 04.06 A workspace with versions that cannot scan it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: old-ballerina
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.12.12
+          paths: packages/oldest, packages/workspace
+          category: old-ballerina
+      - id: old-tool
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/workspace
+          tool-version: 1.0.0
+          category: old-tool
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          for id in old-ballerina old-tool; do
+            expect_error "$id"
+            same "$id: bal scan logs" "$(ls "$(work "$id")/logs")" ''
+          done
+          check_not "no bal was installed" command -v bal
+          finish
+
+  j04-07:
+    name: 04.07 No package found
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/empty
+          fail-on-severity: low
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          same "scan: outcome" "$(outcome scan)" success
+          expect_out scan result skipped
+          expect_counts scan 0 0 0 0 0
+          expect_out scan sarif-file ''
+          expect_out scan uploads '{}'
+          check "nothing was downloaded" nothing_downloaded
+          finish
+
+  j04-08:
+    name: 04.08 A package without Dependencies.toml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/unlocked
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_error scan
+          check "the job summary has the error of bal scan" grep -rqF 'not locked in Dependencies.toml' "$RUNNER_TEMP/_runner_file_commands"
+          check_not "no Dependencies.toml was created" test -e packages/unlocked/Dependencies.toml
+          finish

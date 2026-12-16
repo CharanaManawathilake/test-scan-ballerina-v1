@@ -1,0 +1,3 @@
+# Read over https by packages/config/remote.
+[rule]
+exclude = ["ballerina:10"]

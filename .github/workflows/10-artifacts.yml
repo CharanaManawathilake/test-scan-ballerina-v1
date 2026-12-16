@@ -1,0 +1,108 @@
+name: 10 Artifacts
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j10-01:
+    name: 10.01 Artifact of a job
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: single
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          artifacts: true
+          category: single
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed single
+          same "artifact" "$(jq -r .artifact.name <<< "$(out single uploads)")" single-j10-01
+          check "it has an ID and a URL" jq -e '(.artifact.id | tostring | length > 0) and (.artifact.url | startswith("https://"))' <<< "$(out single uploads)"
+          mkdir -p "$RUNNER_TEMP/sent" && cp "$(sarif single)" "$RUNNER_TEMP/sent/single.sarif"
+          finish
+      - uses: actions/download-artifact@v8
+        with:
+          name: single-j10-01
+          path: ${{ runner.temp }}/artifact
+      - name: Check the artifact
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          same "files in the artifact" "$(ls "$RUNNER_TEMP/artifact")" single.sarif
+          check "it is the file of the sarif-file output" cmp "$RUNNER_TEMP/artifact/single.sarif" "$RUNNER_TEMP/sent/single.sarif"
+          finish
+
+  j10-02:
+    name: 10.02 Artifacts of a matrix
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [orders, payments]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: shared
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/${{ matrix.package }}
+          artifacts: true
+          category: shared
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed shared
+          NAME="$(jq -r .artifact.name <<< "$(out shared uploads)")"
+          check "$NAME ends with a hash of the matrix values" grep -qE '^shared-j10-02-[0-9a-f]{8}$' <<< "$NAME"
+          finish
+
+  j10-03:
+    name: 10.03 The same category twice
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: one
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: twice
+          platforms: github-code-scanning
+          artifacts: true
+      - id: two
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: twice
+          platforms: github-code-scanning
+          artifacts: true
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed one
+          same "two: outcome" "$(outcome two)" failure
+          expect_out two result error
+          check "the findings were uploaded first" jq -e '."github-code-scanning"."sarif-id"' <<< "$(out two uploads)"
+          finish

@@ -1,0 +1,415 @@
+name: 12 SonarQube settings
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j12-14:
+    name: 12.14 Settings that fail before anything is downloaded
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: missing-config
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: ''
+          category: missing-config
+      - id: missing-token
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              project-key: one
+          category: missing-token
+      - id: empty-token
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: ''
+              project-key: one
+          category: empty-token
+      - id: missing-host
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              token: dummy-token
+              project-key: one
+          category: missing-host
+      - id: http-host
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: http://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+          category: http-host
+      - id: http-properties
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/sonar/http-properties
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              packages:
+                - path: packages/sonar/http-properties
+                  token: own-token
+          category: http-properties
+      - id: missing-key
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+          category: missing-key
+      - id: duplicate-key
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders, packages/good/payments
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              packages:
+                - path: packages/good/orders
+                  project-key: same
+                - path: packages/good/payments
+                  project-key: same
+          category: duplicate-key
+      - id: shared-key
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders, packages/good/payments
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+              project-name: One
+          category: shared-key
+      - id: key-twice
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+              packages:
+                - path: packages/good/orders
+                  project-key: two
+          category: key-twice
+      - id: unmatched-path
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              packages:
+                - path: packages/good/orders
+                  project-key: one
+                - path: packages/nowhere
+                  project-key: two
+          category: unmatched-path
+      - id: repeated-path
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              packages:
+                - path: packages/good/orders
+                  project-key: one
+                - path: ./packages/good/orders/
+                  project-key: two
+          category: repeated-path
+      - id: workspace
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/workspace
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+          category: workspace
+      - id: item-without-token
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              packages:
+                - path: packages/good/orders
+                  project-key: one
+                  host-url: https://other-sonarqube.example.invalid
+          category: item-without-token
+      - id: host-in-properties
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/sonar/host-in-properties
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              token: dummy-token
+          category: host-in-properties
+      - id: plugin-path-and-version
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+              plugin-path: plugin.jar
+              plugin-version: 1.0.0-alpha.1
+          category: plugin-path-and-version
+      - id: old-plugin
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+              plugin-version: 0.4.0
+          category: old-plugin
+      - id: absolute-plugin
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/sonar/absolute-plugin
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+          category: absolute-plugin
+      - id: inline-platform
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/sonar/inline-platform
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+          category: inline-platform
+      - id: unknown-setting
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+              tokn: typo
+          category: unknown-setting
+      - id: unknown-platform
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+            sonarcloud:
+              token: dummy-token
+          category: unknown-platform
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          for id in missing-config missing-token empty-token missing-host http-host http-properties missing-key duplicate-key shared-key key-twice unmatched-path \
+            repeated-path workspace item-without-token host-in-properties plugin-path-and-version old-plugin absolute-plugin inline-platform unknown-setting unknown-platform; do
+                   expect_error "$id"
+                 done
+                 check "nothing was downloaded" nothing_downloaded
+          finish
+
+  # The runner prints the inputs of each step before the action can mask a value that is not a secret.
+  # After that, only the masked form may be in the log.
+  j12-17:
+    name: 12.17 Tokens and invalid YAML are not printed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: invalid-yaml
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              token: 'canary-${{ github.run_id }}-yaml
+              host-url: [unclosed
+          category: invalid-yaml
+      - id: masked
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/empty
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: canary-${{ github.run_id }}-top
+              packages:
+                - path: packages/good/orders
+                  token: canary-${{ github.run_id }}-item
+          category: masked
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          RUN: ${{ github.run_id }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_error invalid-yaml
+          expect_out masked result skipped
+          echo "The token at the top is canary-$RUN-top, and the one of the package canary-$RUN-item"
+          finish
+
+  j12-18:
+    name: 12.18 Settings of a platform that is not selected
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: ignored
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+          category: ignored
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed ignored
+          expect_out ignored uploads '{}'
+          finish
+
+  j12-26:
+    name: 12.26 Downloads that do not match their checksum
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put damaged downloads where the action keeps them
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/scan-ballerina-tools"
+          echo damaged > "$RUNNER_TEMP/scan-ballerina-tools/sonar-scanner-cli-8.1.0.6389-linux-x64.zip"
+          echo damaged > "$RUNNER_TEMP/scan-ballerina-tools/sonar-platform-plugin-1.0.0-alpha.1.jar"
+      - id: damaged-plugin
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+          category: damaged-plugin
+      # The server does not exist, so this fails too, but only once SonarScanner was downloaded again and ran.
+      - id: damaged-scanner
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: one
+          category: damaged-scanner
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_error damaged-plugin
+          expect_out damaged-scanner result error
+          check "the SARIF file was written" test -s "$(sarif damaged-scanner)"
+          check "SonarScanner was installed" test -x "$TOOLS/sonar-scanner-8.1.0.6389-linux-x64/bin/sonar-scanner"
+          finish

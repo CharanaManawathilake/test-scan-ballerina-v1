@@ -1,0 +1,41 @@
+name: SonarQube with the Ballerina plugin
+description: >-
+  Runs a disposable SonarQube with the released server plugin in the job, behind an https proxy that answers on two
+  URLs. The proxy's certificate is trusted by bal (JAVA_OPTS), by SonarScanner (~/.sonar/ssl) and, on Linux, by curl.
+  Needs packages: read.
+inputs:
+  sonarqube-version:
+    description: SonarQube Community build.
+    default: 26.11.0.134175
+  plugin-version:
+    description: Version of the server and platform plugins.
+    default: 1.0.0-alpha.1
+  analyse-sources:
+    description: >-
+      Sets sonar.sources for every scan of the job. The platform plugin only sets sonar.tests, so without it, or a
+      properties file that sets it, the sources are not analysed.
+    default: true
+outputs:
+  url-a:
+    description: First server URL.
+    value: https://localhost:9443
+  url-b:
+    description: Second server URL, of the same server.
+    value: https://127.0.0.1:9443
+  token-a:
+    description: Analysis token for the first URL. Not masked, so that a job can check that the action masks it.
+    value: ${{ steps.start.outputs.token-a }}
+  token-b:
+    description: Analysis token for the second URL.
+    value: ${{ steps.start.outputs.token-b }}
+runs:
+  using: composite
+  steps:
+    - id: start
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        SONARQUBE_VERSION: ${{ inputs.sonarqube-version }}
+        ANALYSE_SOURCES: ${{ inputs.analyse-sources }}
+        PLUGIN_VERSION: ${{ inputs.plugin-version }}
+      run: bash .github/actions/sonarqube/start.sh

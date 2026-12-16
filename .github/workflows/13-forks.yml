@@ -1,0 +1,54 @@
+name: 13 Pull requests from forks
+on:
+  pull_request:
+    paths: [scenarios/fork/**]
+  pull_request_review:
+    types: [submitted]
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  # The secret does not exist, so its value is empty, as any secret is in a run for a fork.
+  j13-01:
+    name: 13.01 Scan a fork
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: restricted
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: scenarios/fork
+          platforms: github-code-scanning, sonarqube
+          artifacts: true
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: '${{ secrets.LAB_SONAR_TOKEN }}'
+              project-key: restricted
+          category: restricted
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed restricted
+          check "the SARIF file was written" test -s "$(sarif restricted)"
+          check "the artifact was saved" jq -e '.artifact.name' <<< "$(out restricted uploads)"
+          check_not "SonarQube was skipped" jq -e 'has("sonarqube")' <<< "$(out restricted uploads)"
+          if jq -e '."github-code-scanning"."sarif-id"' <<< "$(out restricted uploads)" > /dev/null; then
+            echo "CODE SCANNING: uploaded"
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            fail "a pull_request run must upload"
+          else
+            echo "CODE SCANNING: skipped"
+          fi
+          finish

@@ -1,0 +1,234 @@
+name: 06 Scan.toml and Ballerina.toml
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j06-01:
+    name: 06.01 Settings of Scan.toml
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: full
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/config/full
+          category: full
+      # [suppression] requireReason, and a suppression without a reason.
+      - id: strict
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/config/strict
+          category: strict
+      - id: workspace
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/workspace
+          category: workspace
+      # A member listed on its own still uses the Scan.toml of its workspace.
+      - id: member
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/workspace/shipping
+          category: member
+      - id: local
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/config/local
+          category: local
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_findings full "ballerina:1 packages/config/full/main.bal,ballerina:1 packages/config/full/main.bal suppressed"
+          expect_error strict
+          same "workspace: rules" "$(rules workspace)" ballerina:1
+          expect_findings member "ballerina:1 packages/workspace/shipping/main.bal"
+          expect_findings local "ballerina:1 packages/config/local/main.bal"
+          expect_clean
+          finish
+
+  # The URL is remote/Scan.toml on the main branch of this repository, which excludes ballerina:10.
+  j06-04:
+    name: 06.04 configPath to an https URL
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Note the file
+        shell: bash
+        run: 'sha256sum packages/config/remote/Ballerina.toml | tee "$RUNNER_TEMP/before.sha256"'
+      - uses: ./.github/actions/spy-bal
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/config/remote
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          expect_findings scan "ballerina:1 packages/config/remote/main.bal"
+          check "bal scan read the local copy" grep -qF .scan-ballerina.Scan.toml "$(work scan)/logs/scan-0.log"
+          check_not "bal scan did not read the URL" grep -qF raw.githubusercontent.com "$(work scan)/logs/scan-0.log"
+          check "Ballerina.toml is as before" sha256sum -c "$RUNNER_TEMP/before.sha256"
+          expect_clean
+          finish
+
+  j06-05:
+    name: 06.05 configPath settings that fail
+    strategy:
+      fail-fast: false
+      matrix:
+        platforms: ['', github-code-scanning]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/config/invalid
+          platforms: ${{ matrix.platforms }}
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_error scan
+          check "nothing was downloaded" nothing_downloaded
+          expect_clean
+          finish
+
+  j06-06:
+    name: 06.06 Files restored after a failure and a timeout
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Break the remote package
+        shell: bash
+        run: |
+          sha256sum packages/config/remote/Ballerina.toml | tee "$RUNNER_TEMP/before.sha256"
+          cp packages/config/remote/main.bal "$RUNNER_TEMP/main.bal"
+          echo 'int broken = "text";' >> packages/config/remote/main.bal
+      - uses: ./.github/actions/spy-bal
+      - id: failing
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/config/remote
+          category: failing
+      - name: Check after the failure
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_error failing
+          check "Ballerina.toml is as before" sha256sum -c "$RUNNER_TEMP/before.sha256"
+          cp "$RUNNER_TEMP/main.bal" packages/config/remote/main.bal
+          expect_clean
+          finish
+      # bal scan does not end, so the step times out while Ballerina.toml points to the local copy.
+      - id: stalled
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        env:
+          SPY_STALL: true
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/config/remote
+          category: stalled
+      - name: See what the timeout left
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          same "stalled: outcome" "$(outcome stalled)" failure
+          check "bal scan had started" grep -q ' bal scan ' <(tail -n1 "$RUNNER_TEMP/bal-calls.log")
+          if sha256sum --quiet -c "$RUNNER_TEMP/before.sha256" && [ ! -s .git/scan-ballerina/manifest.tsv ]; then
+            echo "Restored by the trap of the stopped step"
+          else
+            echo "Left changed, for the next use of the action"
+            git diff -- packages
+          fi
+          finish
+      - id: next
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: next
+      - name: Check after the timeout
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed next
+          check "Ballerina.toml is as before" sha256sum -c "$RUNNER_TEMP/before.sha256"
+          check_not "the journal is empty" test -s .git/scan-ballerina/manifest.tsv
+          expect_clean
+          finish
+
+  # A process killed while the files are changed, as when the runner is stopped: no trap can run.
+  j06-07:
+    name: 06.07 Files restored by the next run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The scripts of the action, to run one of them on its own. .gitignore has .scan-work.
+      - uses: actions/checkout@v7
+        with:
+          repository: ballerina-platform/scan-ballerina
+          ref: v1.0.0-alpha.1
+          path: .scan-work
+      - name: Stop a run before it restores its files
+        shell: bash
+        run: |
+          sha256sum packages/gated/Scan.toml packages/config/remote/Ballerina.toml | tee "$RUNNER_TEMP/before.sha256"
+          # journal_init, protect and sha256_of are from lib.sh. scan.sh calls them the same way.
+          SCAN_WORK_DIR="$RUNNER_TEMP/stopped" bash -c '
+            source .scan-work/scripts/lib.sh
+            mkdir -p "$SCAN_WORK_DIR" && journal_init
+            for f in packages/gated/Scan.toml packages/config/remote/Ballerina.toml; do
+              echo "changed by a stopped run" > "$SCAN_WORK_DIR/new"
+              protect "$f" "$(sha256_of "$SCAN_WORK_DIR/new")"
+              cp "$SCAN_WORK_DIR/new" "$f"
+            done
+            kill -9 $$' || true
+          if sha256sum --quiet -c "$RUNNER_TEMP/before.sha256"; then exit 1; fi
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          check "the files are as before" sha256sum -c "$RUNNER_TEMP/before.sha256"
+          expect_clean
+          finish

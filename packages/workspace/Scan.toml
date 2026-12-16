@@ -1,0 +1,3 @@
+# Used by each member that has no Scan.toml of its own, so the self-assignment in shipping is not reported.
+[rule]
+exclude = ["ballerina:10"]

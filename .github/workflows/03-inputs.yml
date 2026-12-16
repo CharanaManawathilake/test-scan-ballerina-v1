@@ -1,0 +1,201 @@
+name: 03 Inputs and validation
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j03-02:
+    name: 03.02 Invalid inputs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: missing-path
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders, packages/nowhere
+          category: missing-path
+      - id: file-path
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders/main.bal
+          category: file-path
+      - id: outside-path
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: ..
+          category: outside-path
+      - id: absolute-exclude
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good
+          exclude-paths: /packages/good/orders
+          category: absolute-exclude
+      - id: unknown-platform
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          platforms: github-code-scanning, sonarcloud
+          category: unknown-platform
+      - id: both-rules
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          include-rules: ballerina:1
+          exclude-rules: ballerina:10
+          category: both-rules
+      - id: malformed-include
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          include-rules: ballerina:1, checkpanic
+          category: malformed-include
+      - id: malformed-exclude
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          exclude-rules: ballerina:one
+          category: malformed-exclude
+      - id: unknown-severity
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          fail-on-severity: critical
+          category: unknown-severity
+      - id: count-zero
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          fail-on-count: 0
+          category: count-zero
+      - id: count-fraction
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          fail-on-count: 1.5
+          category: count-fraction
+      - id: not-boolean
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/orders
+          exclude-tests: 'yes'
+          annotations: 'on'
+          job-summary: 1
+          artifacts: sarif
+          suppressions: 'off'
+          suppression-comments: none
+          category: not-boolean
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          for id in missing-path file-path outside-path absolute-exclude unknown-platform both-rules malformed-include \
+            malformed-exclude unknown-severity count-zero count-fraction not-boolean; do
+            expect_error "$id"
+          done
+          check "nothing was downloaded" nothing_downloaded
+          finish
+
+  j03-03:
+    name: 03.03 Platforms and severities that are accepted
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # packages/empty has no package, so these end once the inputs were accepted.
+      - id: no-platform
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/empty
+          platforms: ''
+          fail-on-severity: none
+          category: no-platform
+      - id: both-platforms
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/empty
+          platforms: github-code-scanning, sonarqube
+          fail-on-severity: low
+          fail-on-count: 1
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+          category: both-platforms
+      - id: medium
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/empty
+          fail-on-severity: medium
+          fail-on-count: 250
+          category: medium
+      - id: high
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/empty
+          fail-on-severity: high
+          category: high
+      - id: sarif-only
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: sarif-only
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          for id in no-platform both-platforms medium high; do expect_out "$id" result skipped; done
+          expect_passed sarif-only
+          check "the SARIF file exists" test -f "$(sarif sarif-only)"
+          expect_out sarif-only uploads '{}'
+          finish
+
+  j03-08:
+    name: 03.08 Shell metacharacters are not executed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: category
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: 'a"; touch "$RUNNER_TEMP/pwned-1"; `touch $RUNNER_TEMP/pwned-2` $(touch $RUNNER_TEMP/pwned-3) '''
+          exclude-paths: nothing/$(touch $RUNNER_TEMP/pwned-4)
+      - id: rejected
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: $(touch $RUNNER_TEMP/pwned-5)
+          paths: packages/$(touch $RUNNER_TEMP/pwned-7)
+          tool-version: '1.1.0"; touch "$RUNNER_TEMP/pwned-6'
+          include-rules: 'ballerina:1;touch $RUNNER_TEMP/pwned-8'
+          platform-config: $(touch $RUNNER_TEMP/pwned-9)
+          category: rejected
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed category
+          expect_error rejected
+          same "files the inputs created" "$(find "$RUNNER_TEMP" . -name 'pwned*' | paste -sd, -)" ''
+          finish

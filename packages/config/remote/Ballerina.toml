@@ -1,0 +1,12 @@
+[package]
+org = "scan_test"
+name = "config_remote"
+version = "0.1.0"
+distribution = "2201.13.5"
+
+[build-options]
+observabilityIncluded = false
+
+# The action points this line to its downloaded copy during a scan.
+[scan]
+configPath   =   "https://raw.githubusercontent.com/CharanaManawathilake/test-scan-ballerina-v1/main/remote/Scan.toml" # remote

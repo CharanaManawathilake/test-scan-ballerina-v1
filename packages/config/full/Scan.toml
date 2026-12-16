@@ -1,0 +1,9 @@
+[rule]
+exclude = ["ballerina:10"]
+
+[analysis]
+excludeTests = true
+
+[suppression]
+requireReason = true
+requireRuleId = true

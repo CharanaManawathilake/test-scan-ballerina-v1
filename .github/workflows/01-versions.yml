@@ -1,0 +1,363 @@
+name: 01 Setup and versions
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j01-01:
+    name: 01.01 Ballerina 2201.12 with an empty tool-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.12.12
+          paths: packages/oldest
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          same Ballerina "$(bal_version)" 2201.12.12
+          TOOL="$(active_tool)"
+          check "the scan tool $TOOL is 1.0.x" grep -qE '^1\.0\.[0-9]+$' <<< "$TOOL"
+          same "version in the SARIF file" "$(jq -r '.runs[0].tool.driver.semanticVersion // .runs[0].tool.driver.version' "$(sarif scan)")" "$TOOL"
+          finish
+
+  j01-02:
+    name: 01.02 Ballerina 2201.13 with an empty tool-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          same Ballerina "$(bal_version)" 2201.13.5
+          check "the scan tool $(active_tool) is 1.1.0 or later" at_least "$(active_tool)" 1.1.0
+          finish
+
+  j01-03:
+    name: 01.03 Both versions latest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: latest
+          paths: packages/good/single
+          tool-version: latest
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          TOOL="$(curl -fsSL https://api.dev-central.ballerina.io/2.0/registry/packages/ballerina/tool_scan | jq -r '.[]' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)"
+          same "Ballerina, the latest on Ballerina Central" "$(bal_version)" "$(curl -fsSL 'https://api.central.ballerina.io/2.0/update-tool/distributions/latest?version=2201.0.0' | jq -r .major)"
+          same "scan tool, the latest on DEV Central" "$(active_tool)" "$TOOL"
+          finish
+
+  j01-04:
+    name: 01.04 Both versions empty
+    strategy:
+      fail-fast: false
+      matrix:
+        on-path: [2201.12.12, 2201.13.2]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ballerina-platform/setup-ballerina@585120e3f0e540bf127376ee6e75d39e8ce6aaa4 # v1.1.5
+        with:
+          version: ${{ matrix.on-path }}
+          github-token: ${{ github.token }}
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/good/single
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          ON_PATH: ${{ matrix.on-path }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          if [ "$ON_PATH" = 2201.13.2 ]; then
+            same "Ballerina, kept" "$(bal_version)" 2201.13.2
+          else
+            same "Ballerina, replaced with the latest" "$(bal_version)" "$(curl -fsSL 'https://api.central.ballerina.io/2.0/update-tool/distributions/latest?version=2201.0.0' | jq -r .major)"
+          fi
+          check "the scan tool $(active_tool) is 1.1.0 or later" at_least "$(active_tool)" 1.1.0
+          finish
+
+  j01-05:
+    name: 01.05 Only tool-version with Ballerina 2201.12 on the path
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ballerina-platform/setup-ballerina@585120e3f0e540bf127376ee6e75d39e8ce6aaa4 # v1.1.5
+        with:
+          version: 2201.12.12
+          github-token: ${{ github.token }}
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          paths: packages/oldest
+          tool-version: 1.0.0
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          same "Ballerina, kept" "$(bal_version)" 2201.12.12
+          same "scan tool" "$(active_tool)" 1.0.0
+          finish
+
+  # setup-ballerina installs the .deb package on Linux.
+  j01-06:
+    name: 01.06 Ballerina already on the path and a .deb replaced
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ballerina-platform/setup-ballerina@585120e3f0e540bf127376ee6e75d39e8ce6aaa4 # v1.1.5
+        with:
+          version: 2201.13.2
+          github-token: ${{ github.token }}
+      - name: Note the installed package
+        shell: bash
+        run: |
+          dpkg-query -W -f='${Package}\n' 'ballerina-*' | tee "$RUNNER_TEMP/deb-before"
+          touch "$RUNNER_TEMP/before"
+      - id: same-version
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.2
+          paths: packages/good/orders
+          category: same-version
+      - name: Check that it was not reinstalled
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed same-version
+          [ -s "$RUNNER_TEMP/deb-before" ] || fail "setup-ballerina did not install a .deb, so this job tests nothing"
+          same "packages installed again" "$(find /var/lib/dpkg/info -name 'ballerina-*.list' -newer "$RUNNER_TEMP/before")" ''
+          finish
+      - id: other-version
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: other-version
+      - name: Check that it was replaced
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed other-version
+          same Ballerina "$(bal_version)" 2201.13.5
+          INSTALLED="$(dpkg-query -W -f='${Package} ${db:Status-Status}\n' 'ballerina-*' | awk '$2 == "installed" { print $1 }')"
+          check_not "the old package is gone" grep -qFx "$(cat "$RUNNER_TEMP/deb-before")" <<< "$INSTALLED"
+          finish
+
+  j01-07:
+    name: 01.07 Versions that fail before anything is installed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: mismatched-pair
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.12.12
+          paths: packages/good/single
+          tool-version: 1.1.0
+          category: mismatched-pair
+      - id: mismatched-latest
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.12.12
+          paths: packages/good/single
+          tool-version: latest
+          category: mismatched-latest
+      - id: old-tool
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          tool-version: 0.14.0
+          category: old-tool
+      - id: pre-release-tool
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          tool-version: 1.0.0-alpha.1
+          category: pre-release-tool
+      - id: old-ballerina
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.11.0
+          paths: packages/good/single
+          category: old-ballerina
+      # Ballerina Central has only 0.x until 1.0.0 and 1.1.0 are released there. These two then start to pass.
+      - id: central-empty
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        env:
+          BALLERINA_DEV_CENTRAL: false
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          category: central-empty
+      - id: central-latest
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        env:
+          BALLERINA_DEV_CENTRAL: false
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          tool-version: latest
+          category: central-latest
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          for id in mismatched-pair mismatched-latest old-tool pre-release-tool old-ballerina central-empty central-latest; do
+            expect_error "$id"
+          done
+          check_not "no bal was installed" command -v bal
+          finish
+
+  j01-11:
+    name: 01.11 The scan tool is pulled only when missing
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/spy-bal
+      - id: missing
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          tool-version: 1.1.0
+          category: missing
+      - name: Check that it was pulled
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed missing
+          check "scan:1.1.0 was pulled" grep -q 'bal tool pull scan:1.1.0' "$RUNNER_TEMP/bal-calls.log"
+          : > "$RUNNER_TEMP/bal-calls.log"
+          finish
+      - id: active
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          tool-version: 1.1.0
+          category: active
+      - name: Check that it was left alone and make another version active
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed active
+          check_not "no bal tool pull or use" grep -qE 'bal tool (pull|use)' "$RUNNER_TEMP/bal-calls.log"
+          bal tool pull scan:1.0.0 || true
+          bal tool use scan:1.0.0 || true
+          same "scan tool before the next scan" "$(active_tool)" 1.0.0
+          : > "$RUNNER_TEMP/bal-calls.log"
+          finish
+      - id: inactive
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          tool-version: 1.1.0
+          category: inactive
+      - name: Check that it was made active without a pull
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed inactive
+          same "scan tool" "$(active_tool)" 1.1.0
+          check_not "no bal tool pull" grep -q 'bal tool pull' "$RUNNER_TEMP/bal-calls.log"
+          finish
+
+  # The kept answer of Central is changed to 1.0.0, which a second query would not return.
+  j01-12:
+    name: 01.12 The scan tool is resolved once in a job
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: first
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: first
+      - name: Change the kept answer
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed first
+          KEPT="$TOOLS/dev-central-scan-tool-for-ballerina-2201.13.5"
+          same "kept answer" "$(cat "$KEPT")" "$(active_tool)"
+          printf '1.0.0' > "$KEPT"
+          finish
+      - id: second
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          category: second
+      - name: Check that the second use took the kept answer
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed second
+          same "scan tool" "$(active_tool)" 1.0.0
+          finish

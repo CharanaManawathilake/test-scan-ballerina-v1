@@ -1,0 +1,11 @@
+# Holds an old action for Dependabot to update, which triggers 13-dependabot.yml. Never run.
+name: Dependabot target
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4

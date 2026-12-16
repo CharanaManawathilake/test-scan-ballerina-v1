@@ -1,0 +1,12 @@
+# Restored byte for byte after the SonarQube scan.
+[rule]
+exclude = ["ballerina:10"]
+
+[[platform]]
+name   =   "sonarqube"
+path = "plugins/sonar-platform-plugin.jar"
+sonarProjectPropertiesPath = "settings/sonar.properties"
+
+[[platform]]
+name = "other"
+path = "./other.jar"

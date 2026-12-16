@@ -1,0 +1,26 @@
+name: Spy on bal
+description: Installs Ballerina behind a bal that records each call in $RUNNER_TEMP/bal-calls.log, then runs the real one. Linux and macOS only.
+inputs:
+  ballerina-version:
+    description: Give the same version to the action, which then keeps this bal.
+    default: 2201.13.5
+runs:
+  using: composite
+  steps:
+    - uses: ballerina-platform/setup-ballerina@585120e3f0e540bf127376ee6e75d39e8ce6aaa4 # v1.1.5
+      with:
+        version: ${{ inputs.ballerina-version }}
+        github-token: ${{ github.token }}
+    - shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/spy"
+        # SPY_STALL on a step keeps its bal scan from ending, so that the step times out during the scan.
+        cat > "$RUNNER_TEMP/spy/bal" << SPY
+        #!/usr/bin/env bash
+        printf 'DEV_CENTRAL=%s JSON_PARAMS=%s bal %s\n' "\${BALLERINA_DEV_CENTRAL:-unset}" "\${SONAR_SCANNER_JSON_PARAMS:-unset}" "\$*" >> "$RUNNER_TEMP/bal-calls.log"
+        if [ "\${1:-}" = scan ] && [ -n "\${SPY_STALL:-}" ]; then sleep 600; fi
+        exec "$(command -v bal)" "\$@"
+        SPY
+        chmod +x "$RUNNER_TEMP/spy/bal"
+        echo "$RUNNER_TEMP/spy" >> "$GITHUB_PATH"

@@ -1,0 +1,42 @@
+name: 13 pull_request_target
+on:
+  pull_request_target:
+    paths: [scenarios/target/**]
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  # Only for branches of this repository, since the run has a write token and checks out the pull request.
+  j11-08:
+    name: 11.08 Scan a pull request with the rights of the base
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - id: target
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: scenarios/target
+          platforms: github-code-scanning
+          category: target
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed target
+          echo "suppression-changes: $(jq -c . "$(work target)/suppression-changes.json")"
+          echo "alerts: $(jq -c . "$(work target)/alerts.json")"
+          check "no alert was dismissed" jq -e '(.dismissed // 0) == 0' "$(work target)/alerts.json"
+          finish

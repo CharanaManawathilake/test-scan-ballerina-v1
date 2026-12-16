@@ -1,0 +1,9 @@
+import ballerina/scan;
+
+public function main() {
+    @scan:Suppress {rules: ["ballerina:1"]}
+    int suppressed = checkpanic int:fromString("1");
+    // Issue: ballerina:1, not suppressed.
+    int active = checkpanic int:fromString("2");
+    _ = suppressed + active;
+}

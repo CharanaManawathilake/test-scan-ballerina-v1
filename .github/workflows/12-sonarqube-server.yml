@@ -1,0 +1,415 @@
+name: 12 SonarQube server
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  j12-01:
+    name: 12.01 One package with the default plugin
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/spy-bal
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - id: app
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/sonar/app
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: lab-app
+              project-name: Lab App
+          category: app
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          expect_passed app
+          expect_counts app 0 0 1 1 1
+          same "plugin" "$(setting app packages/sonar/app plugin)" "version 1.0.0-alpha.1"
+          expect_issues lab-app "ballerina:1 main.bal:7"
+          same "project name" "$(sonar_api '/api/components/show?component=lab-app' | jq -r .component.name)" "Lab App"
+          same "version from sonar-project.properties" "$(sonar_api '/api/project_analyses/search?project=lab-app' | jq -r '.analyses[0].projectVersion')" 9.8.7
+          same "package in uploads" "$(upload app packages/sonar/app project-key)" lab-app
+          check "the dashboard URL is of the server" grep -q '^https://localhost:9443/dashboard' <<< "$(upload app packages/sonar/app dashboard-url)"
+          same "task in uploads" "$(sonar_api "/api/ce/task?id=$(upload app packages/sonar/app task-id)" | jq -r .task.status)" SUCCESS
+          check "settings reach the scan in SONAR_SCANNER_JSON_PARAMS" grep -qE 'JSON_PARAMS=[{].*lab-app.* bal scan' "$RUNNER_TEMP/bal-calls.log"
+          check_not "no token on a command line" grep -qE "bal scan.*(squ|sqa|sqp)_" "$RUNNER_TEMP/bal-calls.log"
+          check "the truststore of ~/.sonar/ssl was copied" test -s "$(ls "$TOOLS"/sonar-user-home/*/ssl/truststore.p12 | head -n1)"
+          same "truststores in the cached folder" "$(find "$TOOLS"/sonar-user-home/*/cache -name '*.p12' | paste -sd, -)" ''
+          expect_clean
+          finish
+
+  j12-05:
+    name: 12.05 Platform plugin sources
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - name: Put the plugin in the repository
+        shell: bash
+        run: |
+          mkdir -p packages/sonar/plugin-path/plugins
+          cp "$RUNNER_TEMP/sonarqube-lab/files/sonar-platform-plugin.jar" packages/sonar/plugin-path/plugins/
+          cp "$RUNNER_TEMP/sonarqube-lab/files/sonar-platform-plugin.jar" packages/sonar/plugin-path/other.jar
+          sha256sum packages/sonar/plugin-path/Scan.toml packages/sonar/plugin-url/Scan.toml | tee "$RUNNER_TEMP/before.sha256"
+      - id: config-path
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: config-path
+              plugin-path: packages/sonar/plugin-path/plugins/sonar-platform-plugin.jar
+          category: config-path
+      - id: config-url
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: config-url
+              plugin-path: ${{ steps.sonarqube.outputs.url-a }}/files/sonar-platform-plugin.jar
+          category: config-url
+      - id: config-version
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: config-version
+              plugin-version: 1.0.0-alpha.1
+          category: config-version
+      - id: config-latest
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: config-latest
+              plugin-version: latest
+          category: config-latest
+      # path and sonarProjectPropertiesPath of Scan.toml, and the project key from that file.
+      - id: toml-path
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/sonar/plugin-path
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+          category: toml-path
+      - id: toml-url
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/sonar/plugin-url
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: toml-url
+          category: toml-url
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          for id in config-path config-url config-version config-latest toml-path toml-url; do expect_passed "$id"; done
+          same "config-path" "$(setting config-path packages/good/orders plugin)" "file packages/sonar/plugin-path/plugins/sonar-platform-plugin.jar"
+          same "config-url" "$(setting config-url packages/good/orders plugin)" "url https://localhost:9443/files/sonar-platform-plugin.jar"
+          same "config-version" "$(setting config-version packages/good/orders plugin)" "version 1.0.0-alpha.1"
+          same "config-latest" "$(setting config-latest packages/good/orders plugin)" "version latest"
+          same "toml-path" "$(setting toml-path packages/sonar/plugin-path plugin)" "file packages/sonar/plugin-path/plugins/sonar-platform-plugin.jar"
+          same "toml-url" "$(setting toml-url packages/sonar/plugin-url plugin)" "url https://localhost:9443/files/sonar-platform-plugin.jar"
+          same "key from sonarProjectPropertiesPath" "$(upload toml-path packages/sonar/plugin-path project-key)" from-scan-toml
+          check "Scan.toml is as before" sha256sum -c "$RUNNER_TEMP/before.sha256"
+          expect_clean
+          finish
+
+  j12-08:
+    name: 12.08 Settings of several packages and servers
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - id: several
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders, packages/good/payments, packages/sonar/properties, packages/workspace/billing, packages/workspace/shipping
+          platforms: sonarqube
+          exclude-paths: packages/sonar/properties/generated.bal
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              packages:
+                - path: packages/good/orders
+                  project-key: lab-orders
+                  project-name: Lab Orders
+                - path: packages/good/payments
+                  host-url: ${{ steps.sonarqube.outputs.url-b }}
+                  token: '${{ steps.sonarqube.outputs.token-b }}'
+                  project-key: lab-payments
+                - path: packages/sonar/properties
+                  project-name: From Platform Config
+                - path: packages/workspace/billing
+                  project-key: lab-billing
+                - path: packages/workspace/shipping
+                  project-key: lab-shipping
+                  properties-file: packages/sonar/app/sonar-project.properties
+          category: several
+      # sonar.host.url of the properties file, with a token of the package's own.
+      - id: host-from-properties
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/sonar/properties
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              packages:
+                - path: packages/sonar/properties
+                  token: '${{ steps.sonarqube.outputs.token-b }}'
+                  project-key: lab-own-host
+          category: host-from-properties
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          expect_passed several
+          expect_passed host-from-properties
+          same "uploads" "$(jq -r '[.sonarqube[]."project-key"] | join(",")' <<< "$(out several uploads)")" \
+            lab-orders,lab-payments,from-properties,lab-billing,lab-shipping
+          expect_issues lab-orders "ballerina:1 main.bal:5"
+          same "issues of lab-payments" "$(issues lab-payments | wc -l | tr -d ' ')" 2
+          # exclude-paths drops generated.bal from the SARIF file only.
+          expect_issues from-properties "ballerina:1 generated.bal:3,ballerina:1 main.bal:3"
+          check_not "generated.bal is not in the SARIF file" grep -q generated.bal <<< "$(findings several)"
+          same "project name from platform-config" "$(sonar_api '/api/components/show?component=from-properties' | jq -r .component.name)" "From Platform Config"
+          # The workspace's Scan.toml excludes ballerina:10.
+          expect_issues lab-billing "ballerina:1 main.bal:5"
+          expect_issues lab-shipping "ballerina:1 main.bal:5"
+          same "version from properties-file" "$(sonar_api '/api/project_analyses/search?project=lab-shipping' | jq -r '.analyses[0].projectVersion')" 9.8.7
+          same "host of sonar.host.url" "$(setting host-from-properties packages/sonar/properties host-url)" https://127.0.0.1:9443
+          same "token sent to localhost" "$(submitters localhost:9443)" "$TOKEN_HASH_A"
+          same "token sent to 127.0.0.1" "$(submitters 127.0.0.1:9443)" "$TOKEN_HASH_B"
+          expect_clean
+          finish
+
+  j12-22:
+    name: 12.22 Files in the package before the scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - name: Put files there
+        shell: bash
+        run: |
+          cd packages/good/orders
+          mkdir .scannerwork && echo mine > .scannerwork/kept
+          echo mine > sonar-handoff.sarif
+          echo mine > sonar-handoff-legacy.json
+          echo mine > ballerina-static-code-analysis-results.json
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: lab-kept
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          expect_passed scan
+          for file in .scannerwork/kept sonar-handoff.sarif sonar-handoff-legacy.json ballerina-static-code-analysis-results.json; do
+            same "$file" "$(cat "packages/good/orders/$file")" mine
+          done
+          check_not "the created Scan.toml was deleted" test -e packages/good/orders/Scan.toml
+          finish
+
+  j12-24:
+    name: 12.24 A rejected analysis and an unreachable server
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - id: rejected
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders, packages/good/payments
+          platforms: github-code-scanning, sonarqube
+          artifacts: true
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              packages:
+                - path: packages/good/orders
+                  project-key: lab-rejected
+                  token: squ_0000000000000000000000000000000000000000
+                - path: packages/good/payments
+                  project-key: lab-accepted
+          category: rejected
+      - id: unreachable
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://localhost:9444
+              token: dummy-token
+              project-key: lab-unreachable
+          category: unreachable
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          for id in rejected unreachable; do
+            same "$id: outcome" "$(outcome "$id")" failure
+            expect_out "$id" result error
+            check "$id: the SARIF file was written" test -s "$(sarif "$id")"
+          done
+          expect_counts rejected 0 0 3 0 2
+          check "the findings reached code scanning" jq -e '."github-code-scanning"."sarif-id"' <<< "$(out rejected uploads)"
+          same "packages in uploads" "$(jq -r '[.sonarqube[].package] | join(",")' <<< "$(out rejected uploads)")" packages/good/payments
+          same "issues of lab-accepted" "$(issues lab-accepted | wc -l | tr -d ' ')" 2
+          expect_clean
+          finish
+
+  j12-27-save:
+    name: 12.27 Save the SonarScanner caches
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: lab-cache
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          expect_passed scan
+          echo "cached analyzers: $(find "$TOOLS"/sonar-user-home/*/cache -name '*.jar' | wc -l | tr -d ' ')"
+          finish
+
+  j12-27-restore:
+    name: 12.27 Restore the SonarScanner caches
+    needs: j12-27-save
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: lab-cache
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          finish

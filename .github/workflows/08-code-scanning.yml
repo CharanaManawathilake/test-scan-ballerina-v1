@@ -1,0 +1,72 @@
+name: 08 GitHub code scanning
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  # The artifacts are what tools/action-lab.mjs of the playground compares the alerts with.
+  j08-01:
+    name: 08.01 Two categories in one job
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: lab-first
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/severity, packages/good/orders
+          platforms: github-code-scanning
+          artifacts: true
+          category: lab-first
+      - id: lab-second
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          platforms: github-code-scanning
+          artifacts: true
+          category: lab-second
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          for id in lab-first lab-second; do
+            expect_passed "$id"
+            check "$id has a SARIF ID" jq -e '."github-code-scanning"."sarif-id" | length > 0' <<< "$(out "$id" uploads)"
+          done
+          finish
+
+  j08-04:
+    name: 08.04 Upload without security-events
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: denied
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: github-code-scanning
+          artifacts: true
+          category: denied
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          same "denied: outcome" "$(outcome denied)" failure
+          expect_out denied result error
+          expect_out denied low-count 1
+          check "the SARIF file was written" test -s "$(sarif denied)"
+          check_not "no upload is reported" jq -e 'has("github-code-scanning")' <<< "$(out denied uploads)"
+          check "the artifact was saved" jq -e '.artifact.name' <<< "$(out denied uploads)"
+          finish

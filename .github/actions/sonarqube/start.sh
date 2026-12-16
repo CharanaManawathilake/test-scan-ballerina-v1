@@ -12,7 +12,9 @@ cd "$LAB"
 
 echo "::group::Download SonarQube $SONARQUBE_VERSION and the plugins $PLUGIN_VERSION"
 curl -fsSL --retry 3 -o sonarqube.zip "https://binaries.sonarsource.com/Distribution/sonarqube/sonarqube-$SONARQUBE_VERSION.zip"
-unzip -q sonarqube.zip && rm sonarqube.zip
+# Git Bash on the Windows runner has no unzip. The tar of Windows reads zip files.
+if [ "$RUNNER_OS" = Windows ]; then /c/Windows/System32/tar.exe -xf sonarqube.zip; else unzip -q sonarqube.zip; fi
+rm sonarqube.zip
 HOME_DIR="$LAB/sonarqube-$SONARQUBE_VERSION"
 maven() {
   curl -fsSL --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" -o "$2" \

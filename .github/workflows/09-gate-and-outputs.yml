@@ -238,3 +238,65 @@ jobs:
           expect_counts annotated 1 1 15 0 3
           expect_counts not-annotated 0 0 2 0 1
           finish
+
+  # Version 1.0 reports only low findings for these packages: 6 in parity and 1 in oldest.
+  j09-10:
+    name: 09.10 Gate and annotations with scan tool 1.0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: medium-on-low
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.12.12
+          paths: packages/parity
+          fail-on-severity: medium
+          category: medium-on-low
+      - id: low-on-low
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.12.12
+          paths: packages/oldest
+          fail-on-severity: low
+          category: low-on-low
+      - id: count-reached
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.12.12
+          paths: packages/parity, packages/oldest
+          fail-on-severity: low
+          fail-on-count: 7
+          category: count-reached
+      - id: count-not-reached
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.12.12
+          paths: packages/parity, packages/oldest
+          fail-on-severity: low
+          fail-on-count: 8
+          category: count-not-reached
+      - id: annotated
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.12.12
+          paths: packages/parity
+          annotations: true
+          category: annotated
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          same "scan tool" "$(active_tool)" 1.0.0
+          for id in medium-on-low count-not-reached annotated; do expect_passed "$id"; done
+          for id in low-on-low count-reached; do
+            same "$id: outcome" "$(outcome "$id")" failure
+            expect_out "$id" result failed
+            check "$id: the SARIF file was written" test -s "$(sarif "$id")"
+          done
+          expect_counts count-reached 0 0 7 0 2
+          expect_counts annotated 0 0 6 0 1
+          finish

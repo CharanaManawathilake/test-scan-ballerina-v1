@@ -22,6 +22,11 @@ runs:
         if [ "\${1:-}" = scan ] && [ -n "\${SPY_STALL:-}" ]; then sleep 600; fi
         # SPY_NO_SONAR on a step makes its SonarQube scan succeed without running, so SonarScanner submits nothing.
         if [ "\${1:-}" = scan ] && [ -n "\${SPY_NO_SONAR:-}" ] && [[ " \$* " == *" --platforms=sonarqube "* ]]; then exit 0; fi
+        # SPY_DUMP on a step records, at each bal scan, the Scan.toml files of the workspace fixture and the [scan] table here.
+        if [ "\${1:-}" = scan ] && [ -n "\${SPY_DUMP:-}" ]; then
+          { echo "== bal \$* in \$PWD"; find "\$GITHUB_WORKSPACE/packages/workspace" -name '*Scan.toml' -not -path '*/target/*' | while read -r f; do echo "-- \$f"; cat "\$f"; done
+            echo "-- [scan] of \$PWD/Ballerina.toml:"; grep -A2 '^\[scan\]' Ballerina.toml || echo none; } >> "$RUNNER_TEMP/spy-dump.log"
+        fi
         exec "$(command -v bal)" "\$@"
         SPY
         chmod +x "$RUNNER_TEMP/spy/bal"

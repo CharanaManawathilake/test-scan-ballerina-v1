@@ -1,0 +1,102 @@
+name: 24 Why workspace members cannot report to SonarQube
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  # 12.29 as the action runs it, recording the Scan.toml files that bal scan finds.
+  action:
+    name: 12.29 through the action, with the files bal scan sees
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/spy-bal
+      - id: members
+        continue-on-error: true
+        env:
+          SPY_DUMP: 1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/workspace/billing, packages/workspace/shipping
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              packages:
+                - path: packages/workspace/billing
+                  project-key: billing
+                - path: packages/workspace/shipping
+                  project-key: shipping
+          category: members
+      - name: What bal scan saw
+        shell: bash
+        run: cat "$RUNNER_TEMP/spy-dump.log"
+
+  # bal scan 1.1.0 by hand, in a copy of the workspace, with the platform plugin of 1.0.0-alpha.1 and a server that does
+  # not exist: "not available" means bal scan did not find the plugin, anything later means it did.
+  direct:
+    name: bal scan 1.1.0 in a member, by hand
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ballerina-platform/setup-ballerina@585120e3f0e540bf127376ee6e75d39e8ce6aaa4 # v1.1.5
+        with:
+          version: 2201.13.5
+          github-token: ${{ github.token }}
+      - name: Install scan tool 1.1.0 and the platform plugin
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          bal tool pull scan:1.1.0 || bal tool pull scan:1.1.0
+          bal tool list
+          curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -o "$RUNNER_TEMP/plugin.jar" \
+            https://maven.pkg.github.com/ballerina-platform/sonar-ballerina/io/ballerina/sonar/sonar-platform-plugin/1.0.0-alpha.1/sonar-platform-plugin-1.0.0-alpha.1.jar
+      - name: Experiments
+        shell: bash
+        env:
+          SONAR_HOST_URL: https://sonarqube.example.invalid
+          SONAR_TOKEN: dummy-token
+          SONAR_SCANNER_JSON_PARAMS: '{"sonar.projectKey": "billing"}'
+        run: |
+          unset BALLERINA_DEV_CENTRAL
+          cat packages/workspace/Ballerina.toml packages/workspace/Scan.toml
+          entry="$(printf '[[platform]]\nname = "sonarqube"\npath = "%s"\n' "$RUNNER_TEMP/plugin.jar")"
+          run() {
+            local name="$1" dir="$2"
+            echo "::group::$name"
+            find "$RUNNER_TEMP/ws" -name Scan.toml -not -path '*/target/*' | while read -r f; do echo "-- $f"; cat "$f"; done
+            (cd "$dir" && bal scan --platforms=sonarqube > "$RUNNER_TEMP/out.txt" 2>&1); code=$?
+            cat "$RUNNER_TEMP/out.txt"
+            echo "::endgroup::"
+            echo "RESULT $name: exit $code | $(grep -E 'Loading|error|not available|Unable|SonarQube' "$RUNNER_TEMP/out.txt" | head -n4 | paste -sd'|' -)"
+          }
+          fresh() { rm -rf "$RUNNER_TEMP/ws"; cp -r packages/workspace "$RUNNER_TEMP/ws"; rm -rf "$RUNNER_TEMP"/ws/*/target "$RUNNER_TEMP/ws/target"; }
+
+          # 1. What the action does: the member gets its own Scan.toml, a copy of the workspace's with the plugin.
+          fresh; { cat "$RUNNER_TEMP/ws/Scan.toml"; echo; echo "$entry"; } > "$RUNNER_TEMP/ws/billing/Scan.toml"
+          run "1 member Scan.toml, workspace Scan.toml kept" "$RUNNER_TEMP/ws/billing"
+          # 2. The same without a workspace Scan.toml.
+          fresh; { cat "$RUNNER_TEMP/ws/Scan.toml"; echo; echo "$entry"; } > "$RUNNER_TEMP/ws/billing/Scan.toml"; rm "$RUNNER_TEMP/ws/Scan.toml"
+          run "2 member Scan.toml, no workspace Scan.toml" "$RUNNER_TEMP/ws/billing"
+          # 3. The plugin in the workspace Scan.toml, none in the member.
+          fresh; { echo; echo "$entry"; } >> "$RUNNER_TEMP/ws/Scan.toml"
+          run "3 plugin in the workspace Scan.toml" "$RUNNER_TEMP/ws/billing"
+          # 4. The member's Ballerina.toml points to its own file with [scan] configPath.
+          fresh; { cat "$RUNNER_TEMP/ws/Scan.toml"; echo; echo "$entry"; } > "$RUNNER_TEMP/ws/billing/member-scan.toml"
+          printf '\n[scan]\nconfigPath = "member-scan.toml"\n' >> "$RUNNER_TEMP/ws/billing/Ballerina.toml"
+          run "4 member [scan] configPath" "$RUNNER_TEMP/ws/billing"
+          # 5. For comparison, the same package outside the workspace.
+          fresh; mkdir "$RUNNER_TEMP/alone"; cp -r "$RUNNER_TEMP/ws/billing" "$RUNNER_TEMP/alone/"; rm -rf "$RUNNER_TEMP/alone/billing/target"
+          { cat "$RUNNER_TEMP/ws/Scan.toml"; echo; echo "$entry"; } > "$RUNNER_TEMP/alone/billing/Scan.toml"
+          run "5 the member as a package on its own" "$RUNNER_TEMP/alone/billing"

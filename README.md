@@ -33,4 +33,25 @@ scenarios/  empty between runs
 ```
 
 The workflows set `BALLERINA_DEV_CENTRAL: true`, since `bal scan` 1.x is not on Ballerina Central yet. The SonarQube server
-runs inside the job with its default password, on the loopback interface, and no workflow uses a secret.
+runs inside the job with its default password, on the loopback interface, and no workflow uses a secret. `12-sonarqube-server`
+runs all its tests in one job, so that they share one server. `14-runners` starts one per operating system.
+
+## Gap workflows
+
+`20` to `22` cover the checklist items that the workflows above left untested or partly tested. Their jobs are named
+after the item with a letter, such as `12.07b`.
+
+| Workflow | Starts on |
+| --- | --- |
+| `20-gaps-versions`, `21-gaps-sonarqube` | dispatch |
+| `22-gaps-suppressions` | dispatch on main, pushes to `gaps-*` branches, and pull requests, which change `scenarios/gaps` |
+
+`22` follows these steps, with an empty `scenarios/gaps` at the start and the end:
+
+1. Commit `scenarios/gaps/app` to main, with `first()` suppressed and `second()` and `third()` open. A push to main starts nothing.
+2. Dispatch with `expect: {"dismissed":1}`, then with `pending: true` and `expect: {"pending":true}`.
+3. Suppress `second()` on main and add a `schedule` to the workflow. The scheduled run must dismiss its alert. Take the schedule out again.
+4. Push branch `gaps-branch` with the suppression of `first()` removed.
+5. Open a pull request that adds two suppressions and removes one. It also starts the `pull_request_target` job.
+
+`.github/scripts/inject` holds `BASH_ENV` files that make one step see a slow code scanning or a damaged download.

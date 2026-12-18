@@ -1,0 +1,147 @@
+name: 22 Gaps in suppressions, events and caches
+# scenarios/gaps is committed to main, to gaps-* branches and to pull requests by hand, step by step: see README.md.
+on:
+  push:
+    branches: ['gaps-*']
+    paths: [scenarios/gaps/**]
+  pull_request:
+    paths: [scenarios/gaps/**]
+  pull_request_target:
+    paths: [scenarios/gaps/**]
+  workflow_dispatch:
+    inputs:
+      pending:
+        description: Code scanning answers that the upload is still being processed.
+        default: 'false'
+      expect:
+        description: JSON that alerts.json must contain.
+        default: '{}'
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+concurrency:
+  group: gaps-${{ github.event_name }}-${{ github.ref }}
+
+jobs:
+  # 11.02b workflow_dispatch and schedule on main, 11.06b a push to another branch, 11.07b an upload not processed in time.
+  alerts:
+    name: 11.xx Alerts on ${{ github.event_name }}
+    if: contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: gaps
+        env:
+          BASH_ENV: ${{ inputs.pending == 'true' && format('{0}/.github/scripts/inject/sarif-pending.sh', github.workspace) || '' }}
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: scenarios/gaps
+          platforms: github-code-scanning
+          category: gaps
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          EXPECT: ${{ github.event_name == 'workflow_dispatch' && inputs.expect || github.event_name == 'schedule' && '{"dismissed":1}' || '{"unsuppressed":1,"branch":"gaps-branch"}' }}
+        run: |
+          source .github/scripts/checks.sh
+          WORK="$(work gaps)"
+          ALERTS="$(jq -c . "$WORK/alerts.json")"
+          echo "event: $GITHUB_EVENT_NAME, ref: $GITHUB_REF"
+          echo "alerts: $ALERTS"
+          expect_passed gaps
+          check "alerts.json has $EXPECT" jq -e --argjson e "$EXPECT" 'contains($e)' <<< "$ALERTS"
+          SUMMARY="$(grep -rlF '### ✅ bal scan: gaps' "$RUNNER_TEMP/_runner_file_commands" | head -n1)"
+          cat "$SUMMARY"
+          if [ "${{ inputs.pending }}" = true ]; then
+            check "the job summary has the note" grep -qF 'Code scanning had not finished processing the upload' "$SUMMARY"
+          fi
+          finish
+
+  # 11.08b the job summary counts the annotations a pull request adds and removes. 11.09b with no time to wait for
+  # code scanning, the action comments at the lines itself.
+  pull-request:
+    name: 11.08b 11.09b Pull request comments and summary
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - id: gaps
+        env:
+          BOT_TIMEOUT: 0
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: scenarios/gaps
+          platforms: github-code-scanning
+          category: gaps
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          WORK="$(work gaps)"
+          for f in alerts suppression-changes; do [ ! -f "$WORK/$f.json" ] || echo "$f: $(jq -c . "$WORK/$f.json")"; done
+          expect_passed gaps
+          SUMMARY="$(grep -rlF '### ✅ bal scan: gaps' "$RUNNER_TEMP/_runner_file_commands" | head -n1)"
+          cat "$SUMMARY"
+          check "the job summary counts the annotations" grep -qF 'This pull request adds 2 and removes 1 `@scan:Suppress` annotation(s).' "$SUMMARY"
+          finish
+
+  # 12.27c pull_request_target may run pull request code, so the action must save no cache from it.
+  untrusted:
+    name: 12.27c No cache saved from pull_request_target
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Caches before
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh cache list -R "$GITHUB_REPOSITORY" -L 100 --json key,ref,createdAt | tee "$RUNNER_TEMP/caches-before.json"
+      - name: Start SonarQube with the Ballerina plugin
+        id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - id: untrusted
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-untrusted
+          category: untrusted
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          expect_passed untrusted
+          expect_issues gap-untrusted "ballerina:1 main.bal:5"
+          check "SonarScanner and analyzers were installed" test -n "$(find "$TOOLS" -maxdepth 1 -name 'sonar-scanner-*' | head -n1)"
+          sleep 20
+          gh cache list -R "$GITHUB_REPOSITORY" -L 100 --json key,ref,createdAt > "$RUNNER_TEMP/caches-after.json"
+          NEW="$(jq -r --slurpfile b "$RUNNER_TEMP/caches-before.json" '[.[] | select(.key as $k | $b[0] | map(.key) | index($k) | not)] | map("\(.key) (\(.ref))") | join(", ")' "$RUNNER_TEMP/caches-after.json")"
+          same "caches saved by this run" "$NEW" ''
+          finish

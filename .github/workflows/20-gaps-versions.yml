@@ -1,0 +1,110 @@
+name: 20 Gaps in versions, workspaces and severities
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  # Pre-release and timestamped builds of scan tool 1.0.x and 1.1.x. Checklist 1.9: the action takes releases only.
+  prerelease:
+    name: 01.09b Pre-release and timestamped scan tool versions
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ballerina: 2201.12.12, tool: 1.0.0-alpha.1 }
+          - { ballerina: 2201.12.12, tool: 1.0.0-20261215-115100-2cde277 }
+          - { ballerina: 2201.13.5, tool: 1.1.0-alpha.1 }
+          - { ballerina: 2201.13.5, tool: 1.1.0-20261215-115100-95b87f2 }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ask DEV Central for the version
+        shell: bash
+        run: |
+          code="$(curl -s -o central.json -w '%{http_code}' "https://api.dev-central.ballerina.io/2.0/registry/packages/ballerina/tool_scan/${{ matrix.tool }}")"
+          echo "DEV Central answers HTTP $code for tool_scan ${{ matrix.tool }}: $(jq -c '{version, ballerinaVersion}' central.json 2> /dev/null)"
+      - id: prerelease
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: ${{ matrix.ballerina }}
+          tool-version: ${{ matrix.tool }}
+          paths: packages/good/orders
+          category: prerelease
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_error prerelease
+          check "nothing was installed" nothing_downloaded
+          finish
+
+  # Checklist 4.6, second half: Central cannot say which scan tool to use, so the action falls back to the active one,
+  # 1.0.0, and only learns then that it cannot scan a workspace.
+  workspace:
+    name: 04.06b Workspace when Central cannot resolve the scan tool
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/spy-bal
+      - name: Make scan tool 1.0.0 active, then take Central away
+        shell: bash
+        run: |
+          bal tool pull scan:1.0.0 || bal tool pull scan:1.0.0
+          bal tool use scan:1.0.0 || true
+          bal tool list
+          echo "127.0.0.1 api.central.ballerina.io api.dev-central.ballerina.io" | sudo tee -a /etc/hosts
+          ! curl -s --max-time 10 https://api.dev-central.ballerina.io/2.0/registry/tools/scan
+          : > "$RUNNER_TEMP/bal-calls.log"
+      - id: workspace
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/workspace
+          category: workspace
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          cat "$RUNNER_TEMP/bal-calls.log"
+          expect_error workspace
+          same "scan tool" "$(active_tool)" 1.0.0
+          check_not "no bal scan ran" grep -q '^.* bal scan' "$RUNNER_TEMP/bal-calls.log"
+          check_not "no scan tool was pulled" grep -q 'bal tool pull' "$RUNNER_TEMP/bal-calls.log"
+          finish
+
+  # Checklist 7.2: which severities the rules of each scan tool line have, BLOCKER and INFO included.
+  severities:
+    name: 07.02b Severities of the rules of 1.0.0 and 1.1.0
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ballerina: 2201.12.12, tool: 1.0.0 }
+          - { ballerina: 2201.13.5, tool: 1.1.0 }
+    steps:
+      - uses: actions/checkout@v7
+      - id: install
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: ${{ matrix.ballerina }}
+          tool-version: ${{ matrix.tool }}
+          paths: packages/good/orders
+          category: severities
+      - name: List the rules
+        shell: bash
+        run: |
+          cd packages/good/orders
+          BALLERINA_DEV_CENTRAL=false bal scan --list-rules | tee "$RUNNER_TEMP/rules.txt"
+          for s in BLOCKER CRITICAL HIGH MAJOR MEDIUM MINOR LOW INFO; do
+            echo "SEVERITY $s: $(grep -cw "$s" "$RUNNER_TEMP/rules.txt")"
+          done
+          git status --porcelain

@@ -1,0 +1,457 @@
+name: 21 Gaps in SonarQube and the upgrade
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  # One job and one SonarQube for every test, as in 12-sonarqube-server. A failed check fails the job in the last step.
+  sonarqube:
+    name: 21 SonarQube gap tests on one server
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/spy-bal
+      # The first scan must download SonarScanner, so no earlier run may have left it in the Actions cache.
+      - name: Delete the repository's Actions caches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" -L 100 || true
+          gh cache delete --all -R "$GITHUB_REPOSITORY" || true
+      - name: Start SonarQube with the Ballerina plugin
+        id: sonarqube
+        uses: ./.github/actions/sonarqube
+
+      # ---- 12.26b: a damaged SonarScanner download ----
+      - name: 12.26b damaged
+        id: damaged
+        continue-on-error: true
+        env:
+          BASH_ENV: ${{ github.workspace }}/.github/scripts/inject/damaged-scanner.sh
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-damaged
+          category: damaged
+      - name: 12.26b Check
+        id: check-12-26b
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.26b damaged
+          source .github/scripts/sonar.sh
+          same "damaged: outcome" "$(outcome damaged)" failure
+          expect_out damaged result error
+          same "zips left" "$(find "$TOOLS" -maxdepth 1 -name 'sonar-scanner-cli-*.zip' | paste -sd, -)" ''
+          same "SonarScanner folders" "$(find "$TOOLS" -maxdepth 1 -type d -name 'sonar-scanner-*' | paste -sd, -)" ''
+          same "analyses on the server" "$(sonar_api '/api/ce/activity?component=gap-damaged' 2> /dev/null | jq '.tasks | length')" 0
+          finish
+
+      # ---- 12.26c: SonarScanner runs on its own Java runtime ----
+      # Only the java on the path goes: the SonarQube of this job runs on a Java of /usr/lib/jvm.
+      - name: 12.26c Hide the runner's Java
+        shell: bash
+        run: |
+          for j in $(which -a java); do sudo mv "$j" "$j.hidden"; echo "$j" >> "$RUNNER_TEMP/hidden-java"; done
+          ! command -v java
+      - name: 12.26c java
+        id: java
+        continue-on-error: true
+        env:
+          JAVA_HOME: /nonexistent
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-java
+          category: java
+      - name: 12.26c Give the Java back
+        if: always()
+        shell: bash
+        run: while read -r j; do sudo mv "$j.hidden" "$j"; done < "$RUNNER_TEMP/hidden-java"
+      - name: 12.26c Check
+        id: check-12-26c
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.26c java
+          source .github/scripts/sonar.sh
+          expect_passed java
+          expect_issues gap-java "ballerina:1 main.bal:5"
+          SCANNER="$(find "$TOOLS" -maxdepth 1 -type d -name 'sonar-scanner-*' | head -n1)"
+          echo "SonarScanner: $SCANNER"
+          check "SonarScanner has its own Java runtime" test -x "$SCANNER/jre/bin/java"
+          "$SCANNER/jre/bin/java" -version 2>&1 | sed 's/^/  own runtime: /'
+          grep -hE 'Java [0-9]|JRE|java' "$(work java)"/logs/sonarqube-*.log | head -n5 | sed 's/^/  log: /'
+          check "the zip is kept for the Actions cache" test -s "$(find "$TOOLS" -maxdepth 1 -name 'sonar-scanner-cli-*.zip' | head -n1)"
+          finish
+
+      # ---- 12.03b: a plugin version that is not published ----
+      - name: 12.03b unpublished
+        id: unpublished
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-unpublished
+              plugin-version: 1.0.0
+          category: unpublished
+      - name: 12.03b Check
+        id: check-12-03b
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.03b unpublished
+          expect_error unpublished
+          check_not "no JAR for 1.0.0" test -e "$TOOLS/sonar-platform-plugin-1.0.0.jar"
+          finish
+
+      # ---- 12.03c: a plugin version this release does not know ----
+      # Nothing newer than 1.0.0-alpha.1 is published, so the released JAR stands in for 1.0.0-alpha.2 where the action
+      # keeps its downloads. The action then uses it as it would a fresh download, without a checksum to check.
+      - name: 12.03c Put an unknown version where the action keeps its downloads
+        shell: bash
+        run: cp "$RUNNER_TEMP/sonarqube-lab/files/sonar-platform-plugin.jar" "$RUNNER_TEMP/scan-ballerina-tools/sonar-platform-plugin-1.0.0-alpha.2.jar"
+      - name: 12.03c unknown
+        id: unknown
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-unknown
+              plugin-version: 1.0.0-alpha.2
+          category: unknown
+      - name: 12.03c Check
+        id: check-12-03c
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.03c unknown
+          source .github/scripts/sonar.sh
+          expect_passed unknown
+          same "plugin" "$(setting unknown packages/good/orders plugin)" "version 1.0.0-alpha.2"
+          expect_issues gap-unknown "ballerina:1 main.bal:5"
+          check "the JAR is still there" test -s "$TOOLS/sonar-platform-plugin-1.0.0-alpha.2.jar"
+          finish
+
+      # ---- 12.07b: which properties file wins ----
+      # order-all has all four. Its Scan.toml is in order-config, through [scan] configPath, so that "next to Scan.toml"
+      # and "in the package" are two places.
+      - name: 12.07b Make a package with every properties file
+        shell: bash
+        run: |
+          cp -r packages/good/orders packages/sonar/order-all
+          rm -rf packages/sonar/order-all/target
+          mkdir packages/sonar/order-config
+          printf '\n[scan]\nconfigPath = "../order-config/Scan.toml"\n' >> packages/sonar/order-all/Ballerina.toml
+          printf '[[platform]]\nname = "sonarqube"\nsonarProjectPropertiesPath = "next.properties"\n' > packages/sonar/order-config/Scan.toml
+          echo 'sonar.projectName=properties-file input' > packages/sonar/order-all/explicit.properties
+          echo 'sonar.projectName=next to Scan.toml' > packages/sonar/order-config/next.properties
+          echo 'sonar.projectName=in the package' > packages/sonar/order-all/next.properties
+          echo 'sonar.projectName=package sonar-project.properties' > packages/sonar/order-all/sonar-project.properties
+          cat packages/sonar/order-all/Ballerina.toml packages/sonar/order-config/Scan.toml
+      - name: 12.07b order-input
+        id: order-input
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/sonar/order-all
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-order-input
+              properties-file: packages/sonar/order-all/explicit.properties
+          category: order-input
+      - name: 12.07b order-next
+        id: order-next
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/sonar/order-all
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-order-next
+          category: order-next
+      - name: 12.07b Take away the file next to Scan.toml
+        shell: bash
+        run: rm packages/sonar/order-config/next.properties
+      - name: 12.07b order-package
+        id: order-package
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/sonar/order-all
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-order-package
+          category: order-package
+      - name: 12.07b Take sonarProjectPropertiesPath out of Scan.toml
+        shell: bash
+        run: printf '[[platform]]\nname = "sonarqube"\n' > packages/sonar/order-config/Scan.toml
+      - name: 12.07b order-root
+        id: order-root
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/sonar/order-all
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-order-root
+          category: order-root
+      - name: 12.07b Check
+        id: check-12-07b
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.07b order-input order-next order-package order-root
+          source .github/scripts/sonar.sh
+          name() { sonar_api "/api/components/show?component=$1" | jq -r .component.name; }
+          file() { setting "$1" packages/sonar/order-all properties-file | sed "s|^$GITHUB_WORKSPACE/||"; }
+          for s in order-input order-next order-package order-root; do expect_passed "$s"; done
+          same "1. properties-file" "$(file order-input)" packages/sonar/order-all/explicit.properties
+          same "1. project name" "$(name gap-order-input)" "properties-file input"
+          same "2. sonarProjectPropertiesPath next to Scan.toml" "$(file order-next)" packages/sonar/order-config/next.properties
+          same "2. project name" "$(name gap-order-next)" "next to Scan.toml"
+          same "3. sonarProjectPropertiesPath in the package" "$(file order-package)" packages/sonar/order-all/next.properties
+          same "3. project name" "$(name gap-order-package)" "in the package"
+          same "4. sonar-project.properties" "$(file order-root)" packages/sonar/order-all/sonar-project.properties
+          same "4. project name" "$(name gap-order-root)" "package sonar-project.properties"
+          finish
+
+      # ---- 12.16b: sonar.exclusions in SONAR_SCANNER_JSON_PARAMS ----
+      - name: 12.16b exclusions
+        id: exclusions
+        continue-on-error: true
+        env:
+          SONAR_SCANNER_JSON_PARAMS: '{"sonar.sources": ".", "sonar.exclusions": "**/main.bal"}'
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-exclusions
+          category: exclusions
+      - name: 12.16b Check
+        id: check-12-16b
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.16b exclusions
+          source .github/scripts/sonar.sh
+          expect_passed exclusions
+          # The warning itself is in the annotations of the job.
+          expect_issues gap-exclusions "ballerina:1 main.bal:5"
+          finish
+
+      # ---- 12.23b: bal scan succeeds, but SonarScanner submits nothing ----
+      # The spy bal ends the SonarQube scan with exit code 0 without running it. A report-task.txt from an earlier
+      # analysis is already in .scannerwork, and must not count.
+      - name: 12.23b Leave an old report-task.txt
+        shell: bash
+        run: |
+          mkdir -p packages/good/payments/.scannerwork
+          printf 'ceTaskId=OLD-TASK\ndashboardUrl=https://localhost:9443/dashboard?id=old\n' > packages/good/payments/.scannerwork/report-task.txt
+      - name: 12.23b submitted
+        id: submitted
+        continue-on-error: true
+        env:
+          SPY_NO_SONAR: 1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/payments
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-submitted
+          category: submitted
+      - name: 12.23b Check
+        id: check-12-23b
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.23b submitted
+          source .github/scripts/sonar.sh
+          grep 'bal scan' "$RUNNER_TEMP/bal-calls.log" | tail -n2
+          same "submitted: outcome" "$(outcome submitted)" failure
+          expect_out submitted result error
+          check "the SARIF file is still produced" test -s "$(sarif submitted)"
+          same "uploads.sonarqube" "$(out submitted uploads | jq -c '.sonarqube // []')" '[]'
+          echo "  .scannerwork after the scan: $(cat packages/good/payments/.scannerwork/report-task.txt 2> /dev/null | paste -sd' ' - || echo none)"
+          rm -rf packages/good/payments/.scannerwork
+          finish
+
+      # ---- 12.27b: the Actions cache cannot be reached ----
+      - name: 12.27b Remove the installed SonarScanner and analyzers
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/scan-ballerina-tools"
+      - name: 12.27b no-cache
+        id: no-cache
+        continue-on-error: true
+        env:
+          ACTIONS_CACHE_URL: https://127.0.0.1:9/
+          ACTIONS_RESULTS_URL: https://127.0.0.1:9/
+          ACTIONS_CACHE_SERVICE_V2: 'true'
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-no-cache
+          category: no-cache
+      - name: 12.27b Check
+        id: check-12-27b
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.27b no-cache
+          source .github/scripts/sonar.sh
+          expect_passed no-cache
+          expect_issues gap-no-cache "ballerina:1 main.bal:5"
+          check "SonarScanner was downloaded" test -s "$(find "$TOOLS" -maxdepth 1 -name 'sonar-scanner-cli-*.zip' | head -n1)"
+          echo "  caches of the repository now:"
+          gh cache list -R "$GITHUB_REPOSITORY" -L 100 | sed 's/^/    /'
+          finish
+
+      # ---- 15.03b: upgrade a workflow that sets plugin-version ----
+      - name: 15.03b v0
+        id: v0
+        continue-on-error: true
+        env:
+          BALLERINA_DEV_CENTRAL: false
+        uses: ballerina-platform/scan-ballerina@v0
+        with:
+          ballerina-version: 2201.13.5
+          tool-version: 0.14.0
+          paths: packages/good/single
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-v0
+              plugin-version: 0.4.0
+          category: v0
+      # The step above with only the documented changes: tool-version and plugin-version.
+      - name: 15.03b v1
+        id: v1
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          tool-version: 1.1.0
+          paths: packages/good/single
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: gap-v1
+              plugin-version: 1.0.0-alpha.1
+          category: v1
+      - name: 15.03b Check
+        id: check-15-03b
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 15.03b v0 v1
+          source .github/scripts/sonar.sh
+          echo "  v0 with plugin 0.4.0: outcome $(outcome v0), result $(out v0 result), issues: $(issues gap-v0 | paste -sd, -)"
+          expect_passed v1
+          expect_counts v1 0 0 6 0 1
+          same "v1 plugin" "$(setting v1 packages/good/single plugin)" "version 1.0.0-alpha.1"
+          same "v1 SonarQube issues" "$(issues gap-v1 | wc -l | tr -d ' ')" 6
+          finish
+
+      - name: Result
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          jq -r 'to_entries[] | select(.key | startswith("check-")) | "\(.key | ltrimstr("check-")): \(.value.outcome)"' <<< "$STEPS"
+          jq -e '[to_entries[] | select(.key | startswith("check-")) | .value.outcome] | length == 9 and all(. == "success")' <<< "$STEPS"

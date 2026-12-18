@@ -8,6 +8,8 @@ on:
     paths: [scenarios/gaps/**]
   pull_request_target:
     paths: [scenarios/gaps/**]
+  schedule:
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       pending:

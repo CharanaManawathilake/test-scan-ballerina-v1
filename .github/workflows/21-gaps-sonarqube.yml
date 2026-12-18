@@ -61,7 +61,7 @@ jobs:
           expect_out damaged result error
           same "zips left" "$(find "$TOOLS" -maxdepth 1 -name 'sonar-scanner-cli-*.zip' | paste -sd, -)" ''
           same "SonarScanner folders" "$(find "$TOOLS" -maxdepth 1 -type d -name 'sonar-scanner-*' | paste -sd, -)" ''
-          same "analyses on the server" "$(sonar_api '/api/ce/activity?component=gap-damaged' 2> /dev/null | jq '.tasks | length')" 0
+          same "projects on the server" "$(sonar_api '/api/projects/search?projects=gap-damaged' | jq '.components | length')" 0
           finish
 
       # ---- 12.26c: SonarScanner runs on its own Java runtime ----
@@ -69,7 +69,7 @@ jobs:
       - name: 12.26c Hide the runner's Java
         shell: bash
         run: |
-          for j in $(which -a java); do sudo mv "$j" "$j.hidden"; echo "$j" >> "$RUNNER_TEMP/hidden-java"; done
+          for j in $(which -a java); do [ -e "$j" ] || continue; sudo mv "$j" "$j.hidden"; echo "$j" >> "$RUNNER_TEMP/hidden-java"; done
           ! command -v java
       - name: 12.26c java
         id: java

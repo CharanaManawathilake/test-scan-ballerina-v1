@@ -77,7 +77,7 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
-      # On gaps-own-* branches nothing goes to code scanning, so it never comments and the action comments on its own.
+      # On own-comments* branches nothing goes to code scanning, so it never comments and the action comments on its own.
       - id: gaps
         env:
           BOT_TIMEOUT: 0
@@ -85,7 +85,7 @@ jobs:
         with:
           ballerina-version: 2201.13.5
           paths: scenarios/gaps
-          platforms: ${{ startsWith(github.head_ref, 'gaps-own') && '' || 'github-code-scanning' }}
+          platforms: ${{ startsWith(github.head_ref, 'own-comments') && '' || 'github-code-scanning' }}
           category: gaps
       - name: Check
         shell: bash

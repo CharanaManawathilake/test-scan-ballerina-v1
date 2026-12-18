@@ -76,7 +76,7 @@ jobs:
             local name="$1" dir="$2"
             echo "::group::$name"
             find "$RUNNER_TEMP/ws" -name Scan.toml -not -path '*/target/*' | while read -r f; do echo "-- $f"; cat "$f"; done
-            (cd "$dir" && bal scan --platforms=sonarqube > "$RUNNER_TEMP/out.txt" 2>&1); code=$?
+            code=0; (cd "$dir" && bal scan --platforms=sonarqube > "$RUNNER_TEMP/out.txt" 2>&1) || code=$?
             cat "$RUNNER_TEMP/out.txt"
             echo "::endgroup::"
             echo "RESULT $name: exit $code | $(grep -E 'Loading|error|not available|Unable|SonarQube' "$RUNNER_TEMP/out.txt" | head -n4 | paste -sd'|' -)"

@@ -1,0 +1,239 @@
+name: 23 Failed SonarQube tests with a sonar-ballerina pull request
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number on ballerina-platform/sonar-ballerina.
+        default: '45'
+permissions:
+  contents: read
+env:
+  BALLERINA_DEV_CENTRAL: true
+
+jobs:
+  build:
+    name: Build the plugins of the pull request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      sha: ${{ steps.jars.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ballerina-platform/sonar-ballerina
+          ref: refs/pull/${{ inputs.pr }}/head
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build
+        env:
+          packageUser: ${{ github.actor }}
+          packagePAT: ${{ github.token }}
+        run: ./gradlew :sonar-platform-plugin:build :sonar-ballerina-plugin:build -x test --no-daemon
+      - name: Collect the JARs
+        id: jars
+        shell: bash
+        run: |
+          mkdir plugins
+          for p in sonar-platform-plugin sonar-ballerina-plugin; do
+            ls -l "$p"/build/libs/
+            jar="$(ls -S "$p"/build/libs/*.jar | grep -v -e sources -e javadoc | head -n1)"
+            cp "$jar" "plugins/$p.jar"
+            echo "$p: $jar"
+          done
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Built from $(git rev-parse HEAD)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugins
+          path: plugins/
+
+  # The failed SonarQube tests of 12-sonarqube-server, with the plugins of the pull request on the server and in the scan.
+  sonarqube:
+    name: 12.01 12.22 12.29 with the pull request
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: plugins
+          path: ${{ runner.temp }}/plugins
+      - name: Put the platform plugin in the repository
+        shell: bash
+        run: |
+          mkdir -p pr-plugin
+          cp "$RUNNER_TEMP/plugins/sonar-platform-plugin.jar" pr-plugin/
+          sha256sum "$RUNNER_TEMP"/plugins/*.jar
+      - uses: ./.github/actions/spy-bal
+      - name: Start SonarQube with the plugins of the pull request
+        id: sonarqube
+        uses: ./.github/actions/sonarqube
+        with:
+          plugin-dir: ${{ runner.temp }}/plugins
+
+      # ---- 12.01: only the README settings, no properties file and no sonar.sources ----
+      - name: 12.01 minimal
+        id: minimal
+        continue-on-error: true
+        env:
+          SONAR_SCANNER_JSON_PARAMS: ''
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: pr-minimal
+              plugin-path: pr-plugin/sonar-platform-plugin.jar
+          category: minimal
+      - name: 12.01 Check
+        id: check-12-01
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.01 minimal
+          source .github/scripts/sonar.sh
+          expect_passed minimal
+          expect_issues pr-minimal "ballerina:1 main.bal:5"
+          sonar_api '/api/issues/search?components=pr-minimal' | jq -r '.issues[] | "  issue text: \(.message)"'
+          expect_clean
+          finish
+
+      # ---- 12.22: files of the package that the scan writes to ----
+      - name: 12.22 Put files there
+        shell: bash
+        run: |
+          cd packages/good/payments
+          mkdir .scannerwork && echo mine > .scannerwork/kept
+          echo mine > sonar-handoff.sarif
+          echo mine > sonar-handoff-legacy.json
+          echo mine > ballerina-static-code-analysis-results.json
+      - name: 12.22 kept
+        id: kept
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/payments
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: pr-kept
+              plugin-path: pr-plugin/sonar-platform-plugin.jar
+          category: kept
+      - name: 12.22 Check
+        id: check-12-22
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.22 kept
+          source .github/scripts/sonar.sh
+          expect_passed kept
+          for file in .scannerwork/kept sonar-handoff.sarif sonar-handoff-legacy.json ballerina-static-code-analysis-results.json; do
+            same "$file" "$(cat "packages/good/payments/$file" 2> /dev/null)" mine
+          done
+          echo "  left in the package: $(cd packages/good/payments && find . -path ./target -prune -o -newer Ballerina.toml -print | paste -sd' ' -)"
+          rm -rf packages/good/payments/.scannerwork packages/good/payments/sonar-handoff* packages/good/payments/ballerina-static-code-analysis-results.json
+          finish
+
+      # ---- 12.29: workspace members listed one by one ----
+      - name: 12.29 members
+        id: members
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/workspace/billing, packages/workspace/shipping
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              plugin-path: pr-plugin/sonar-platform-plugin.jar
+              packages:
+                - path: packages/workspace/billing
+                  project-key: pr-billing
+                - path: packages/workspace/shipping
+                  project-key: pr-shipping
+          category: members
+      - name: 12.29 Check
+        id: check-12-29
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.29 members
+          source .github/scripts/sonar.sh
+          expect_passed members
+          expect_counts members 0 0 2 0 2
+          expect_issues pr-billing "ballerina:1 main.bal:5"
+          expect_issues pr-shipping "ballerina:1 main.bal:5"
+          finish
+
+      - name: Result
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          echo "sonar-ballerina ${{ needs.build.outputs.sha }}"
+          jq -r 'to_entries[] | select(.key | startswith("check-")) | "\(.key | ltrimstr("check-") | sub("-"; ".")): \(.value.outcome)"' <<< "$STEPS"
+          jq -e '[to_entries[] | select(.key | startswith("check-")) | .value.outcome] | length == 3 and all(. == "success")' <<< "$STEPS"
+
+  # 14.3: SonarQube on a Windows runner. The server does not exist: the scan must get as far as SonarScanner.
+  windows:
+    name: 14.03 Windows with the pull request
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: plugins
+          path: pr-plugin
+      - id: windows
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: https://sonarqube.example.invalid
+              token: dummy-token
+              project-key: pr-windows
+              plugin-path: pr-plugin/sonar-platform-plugin.jar
+          category: windows
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          echo "outcome $(outcome windows), result $(out windows result)"
+          check "SonarScanner was installed" test -n "$(find "$TOOLS" -maxdepth 1 -type d -name 'sonar-scanner-*' | head -n1)"
+          finish

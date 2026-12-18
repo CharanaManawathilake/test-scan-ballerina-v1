@@ -20,8 +20,13 @@ maven() {
   curl -fsSL --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" -o "$2" \
     "https://maven.pkg.github.com/ballerina-platform/sonar-ballerina/io/ballerina/sonar/$1/$PLUGIN_VERSION/$1-$PLUGIN_VERSION.jar"
 }
-maven sonar-ballerina-plugin "$HOME_DIR/extensions/plugins/sonar-ballerina-plugin.jar"
-maven sonar-platform-plugin files/sonar-platform-plugin.jar
+if [ -n "${PLUGIN_DIR:-}" ]; then
+  cp "$PLUGIN_DIR/sonar-ballerina-plugin.jar" "$HOME_DIR/extensions/plugins/sonar-ballerina-plugin.jar"
+  cp "$PLUGIN_DIR/sonar-platform-plugin.jar" files/sonar-platform-plugin.jar
+else
+  maven sonar-ballerina-plugin "$HOME_DIR/extensions/plugins/sonar-ballerina-plugin.jar"
+  maven sonar-platform-plugin files/sonar-platform-plugin.jar
+fi
 echo "::endgroup::"
 
 echo "::group::Create and trust the proxy's certificate"

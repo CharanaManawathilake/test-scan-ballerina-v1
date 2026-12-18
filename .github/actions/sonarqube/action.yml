@@ -10,6 +10,9 @@ inputs:
   plugin-version:
     description: Version of the server and platform plugins.
     default: 1.0.0-alpha.1
+  plugin-dir:
+    description: A folder with sonar-ballerina-plugin.jar and sonar-platform-plugin.jar to use in place of plugin-version.
+    default: ''
 outputs:
   url-a:
     description: First server URL.
@@ -32,4 +35,5 @@ runs:
         GITHUB_TOKEN: ${{ github.token }}
         SONARQUBE_VERSION: ${{ inputs.sonarqube-version }}
         PLUGIN_VERSION: ${{ inputs.plugin-version }}
+        PLUGIN_DIR: ${{ inputs.plugin-dir }}
       run: bash .github/actions/sonarqube/start.sh

@@ -85,7 +85,7 @@ jobs:
         with:
           ballerina-version: 2201.13.5
           paths: scenarios/gaps
-          platforms: ${{ startsWith(github.head_ref, 'own-comments') && '' || 'github-code-scanning' }}
+          platforms: ${{ !startsWith(github.head_ref, 'own-comments') && 'github-code-scanning' || '' }}
           category: gaps
       - name: Check
         shell: bash

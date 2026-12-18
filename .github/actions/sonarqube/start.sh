@@ -91,7 +91,6 @@ for name in a b; do
   # The proxy log names a token by its hash.
   echo "TOKEN_HASH_$(tr '[:lower:]' '[:upper:]' <<< "$name")=$(printf '%s' "$value" | openssl dgst -sha256 -r | cut -c1-12)" >> "$GITHUB_ENV"
 done
-if [ "$ANALYSE_SOURCES" = true ]; then
-  echo 'SONAR_SCANNER_JSON_PARAMS={"sonar.sources": "."}' >> "$GITHUB_ENV"
-fi
+# The platform plugin only sets sonar.tests, so without this, or a properties file, the sources are not analysed.
+echo 'SONAR_SCANNER_JSON_PARAMS={"sonar.sources": "."}' >> "$GITHUB_ENV"
 echo "SonarQube is up"

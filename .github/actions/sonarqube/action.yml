@@ -10,11 +10,6 @@ inputs:
   plugin-version:
     description: Version of the server and platform plugins.
     default: 1.0.0-alpha.1
-  analyse-sources:
-    description: >-
-      Sets sonar.sources for every scan of the job. The platform plugin only sets sonar.tests, so without it, or a
-      properties file that sets it, the sources are not analysed.
-    default: true
 outputs:
   url-a:
     description: First server URL.
@@ -36,6 +31,5 @@ runs:
       env:
         GITHUB_TOKEN: ${{ github.token }}
         SONARQUBE_VERSION: ${{ inputs.sonarqube-version }}
-        ANALYSE_SOURCES: ${{ inputs.analyse-sources }}
         PLUGIN_VERSION: ${{ inputs.plugin-version }}
       run: bash .github/actions/sonarqube/start.sh

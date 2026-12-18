@@ -2,13 +2,16 @@
 # Sourced by the check steps. STEPS is toJSON(steps), so each scan is named by its step ID, which is also its category.
 set +e -uo pipefail
 FAILURES=0
+TEST=
 
 if [[ "${OSTYPE:-}" == msys* ]]; then
   jq() { command jq "$@" | tr -d '\r'; }
 fi
 
+# begin <test> <step>...: for a job with several tests. action-lab.mjs --test=<test> reads up to the RESULT line.
+begin() { TEST="$1"; echo "TEST $*"; }
 ok() { echo "  ok: $1"; }
-fail() { echo "::error title=check::$1"; FAILURES=$((FAILURES + 1)); }
+fail() { echo "::error title=check${TEST:+ $TEST}::$1"; FAILURES=$((FAILURES + 1)); }
 same() { if [ "$2" = "$3" ]; then ok "$1 is '$2'"; else fail "$1 is '$2', expected '$3'"; fi; }
 check() { local name="$1"; shift; if "$@" > /dev/null 2>&1; then ok "$name"; else fail "$name"; fi; }
 check_not() { local name="$1"; shift; if "$@" > /dev/null 2>&1; then fail "$name"; else ok "$name"; fi; }

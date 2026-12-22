@@ -1,0 +1,60 @@
+name: 25 Cache from an untrusted event
+# workflow_run saves into the default branch's cache but may run pull request code, so the action saves no cache from it.
+on:
+  workflow_run:
+    workflows: [25 Beta gaps]
+    types: [completed]
+permissions:
+  contents: read
+env:
+  BALLERINA_STAGE_CENTRAL: true
+
+jobs:
+  j12-27b:
+    name: 12.27b A workflow_run run saves no cache
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      # Without them the restore misses, so a run that is allowed to save would save both.
+      - name: Remove the Linux SonarScanner caches of the action
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "event: $GITHUB_EVENT_NAME"
+          gh cache list -R "$GITHUB_REPOSITORY" --key scan-ballerina-sonar- --limit 100 --json id,key --jq '.[] | select(.key | contains("-linux-x64-")) | "\(.id) \(.key)"' \
+            | while read -r id key; do echo "deleting $key"; gh cache delete "$id" -R "$GITHUB_REPOSITORY"; done
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - id: untrusted
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: lab-untrusted
+          category: untrusted
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          same "event" "$GITHUB_EVENT_NAME" workflow_run
+          expect_passed untrusted
+          expect_issues lab-untrusted "ballerina:1 main.bal:5"
+          check "SonarScanner was downloaded, so there was a zip to save" test -n "$(ls "$TOOLS"/sonar-scanner-cli-*.zip 2> /dev/null)"
+          check "the analyzers were downloaded, so there was a cache to save" test -n "$(find "$TOOLS"/sonar-user-home/*/cache -name '*.jar' 2> /dev/null)"
+          SAVED="$(gh cache list -R "$GITHUB_REPOSITORY" --key scan-ballerina-sonar- --limit 100 --json key --jq '.[].key | select(contains("-linux-x64-"))' | paste -sd, -)"
+          same "caches saved" "$SAVED" ''
+          finish

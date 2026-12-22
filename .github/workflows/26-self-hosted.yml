@@ -1,0 +1,38 @@
+name: 26 Self-hosted runner
+# Runs only on a runner with the label scan-ballerina-14-05: a Debian container with only the prerequisites that the
+# action's README lists, plus the sudo and wget that setup-ballerina needs, registered as an ephemeral runner.
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_STAGE_CENTRAL: true
+
+jobs:
+  j14-05b:
+    name: 14.05b A self-hosted runner with only the documented prerequisites
+    runs-on: [self-hosted, scan-ballerina-14-05]
+    steps:
+      - name: What the runner has
+        shell: bash
+        run: |
+          cat /etc/os-release | head -n1
+          for t in bash jq curl awk sha256sum shasum git unzip 7z yq bal java sudo wget; do printf '%-10s %s\n' "$t" "$(command -v "$t" || echo -)"; done
+          git --version
+          if command -v yq || command -v bal || command -v java; then echo "the runner has more than the prerequisites"; exit 1; fi
+      - uses: actions/checkout@v7
+      - id: scan
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/single
+          category: scan
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          expect_passed scan
+          expect_counts scan 0 0 6 0 1
+          expect_clean
+          finish

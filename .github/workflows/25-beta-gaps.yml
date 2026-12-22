@@ -1,0 +1,51 @@
+name: 25 Beta gaps
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  BALLERINA_STAGE_CENTRAL: true
+
+jobs:
+  # Nothing newer than 1.0.0-beta.1 is published, so the released JAR stands in for 1.0.0-beta.2 where the action
+  # keeps its downloads. The action then uses it as it would a fresh download, which it has no checksum for.
+  j12-03c:
+    name: 12.03c A plugin version this release does not know
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+      - id: sonarqube
+        uses: ./.github/actions/sonarqube
+      - name: Put an unknown version where the action keeps its downloads
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/scan-ballerina-tools"
+          cp "$RUNNER_TEMP/sonarqube-lab/files/sonar-platform-plugin.jar" "$RUNNER_TEMP/scan-ballerina-tools/sonar-platform-plugin-1.0.0-beta.2.jar"
+      - id: unknown
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/good/orders
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              project-key: lab-unknown
+              plugin-version: 1.0.0-beta.2
+          category: unknown
+      - name: Check
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          source .github/scripts/sonar.sh
+          expect_passed unknown
+          same "plugin" "$(setting unknown packages/good/orders plugin)" "version 1.0.0-beta.2"
+          expect_issues lab-unknown "ballerina:1 main.bal:5"
+          check "the JAR is still there" test -s "$TOOLS/sonar-platform-plugin-1.0.0-beta.2.jar"
+          expect_clean
+          finish

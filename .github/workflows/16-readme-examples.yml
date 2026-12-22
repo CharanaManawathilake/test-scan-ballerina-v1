@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 
 jobs:
   j16-03:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good
           platforms: github-code-scanning
@@ -44,7 +44,7 @@ jobs:
       - id: sonarqube
         uses: ./.github/actions/sonarqube
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders
           platforms: sonarqube
@@ -71,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good
           artifacts: true
@@ -99,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: medium
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good
           platforms: github-code-scanning
@@ -126,14 +126,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: audit
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/suppressed
           platforms: github-code-scanning
           suppressions: false
           category: readme-audit
       - id: annotated
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good
           platforms: github-code-scanning
@@ -162,7 +162,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/severity
           platforms: github-code-scanning

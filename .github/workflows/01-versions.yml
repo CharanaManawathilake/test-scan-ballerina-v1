@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 
 jobs:
   j01-01:
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.12.12
           paths: packages/oldest
@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/single
@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: latest
           paths: packages/good/single
@@ -71,10 +71,10 @@ jobs:
         run: |
           source .github/scripts/checks.sh
           expect_passed scan
-          TOOL="$(curl -fsSL https://api.dev-central.ballerina.io/2.0/registry/packages/ballerina/tool_scan | jq -r '.[]' \
+          TOOL="$(curl -fsSL https://api.staging-central.ballerina.io/2.0/registry/packages/ballerina/tool_scan | jq -r '.[]' \
             | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)"
           same "Ballerina, the latest on Ballerina Central" "$(bal_version)" "$(curl -fsSL 'https://api.central.ballerina.io/2.0/update-tool/distributions/latest?version=2201.0.0' | jq -r .major)"
-          same "scan tool, the latest on DEV Central" "$(active_tool)" "$TOOL"
+          same "scan tool, the latest on staging Central" "$(active_tool)" "$TOOL"
           finish
 
   j01-04:
@@ -91,7 +91,7 @@ jobs:
           version: ${{ matrix.on-path }}
           github-token: ${{ github.token }}
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/single
           category: scan
@@ -121,7 +121,7 @@ jobs:
           version: 2201.12.12
           github-token: ${{ github.token }}
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/oldest
           tool-version: 1.0.0
@@ -153,7 +153,7 @@ jobs:
           dpkg-query -W -f='${Package}\n' 'ballerina-*' | tee "$RUNNER_TEMP/deb-before"
           touch "$RUNNER_TEMP/before"
       - id: same-version
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.2
           paths: packages/good/orders
@@ -169,7 +169,7 @@ jobs:
           same "packages installed again" "$(find /var/lib/dpkg/info -name 'ballerina-*.list' -newer "$RUNNER_TEMP/before")" ''
           finish
       - id: other-version
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -193,7 +193,7 @@ jobs:
       - uses: actions/checkout@v7
       - id: mismatched-pair
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.12.12
           paths: packages/good/single
@@ -201,7 +201,7 @@ jobs:
           category: mismatched-pair
       - id: mismatched-latest
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.12.12
           paths: packages/good/single
@@ -209,23 +209,26 @@ jobs:
           category: mismatched-latest
       - id: old-tool
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/single
           tool-version: 0.14.0
           category: old-tool
+      # A pre-release is accepted only with staging Central (02.03).
       - id: pre-release-tool
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
+        env:
+          BALLERINA_STAGE_CENTRAL: false
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/single
-          tool-version: 1.0.0-alpha.1
+          tool-version: 1.0.0-beta.1
           category: pre-release-tool
       - id: old-ballerina
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.11.0
           paths: packages/good/single
@@ -233,18 +236,18 @@ jobs:
       # Ballerina Central has only 0.x until 1.0.0 and 1.1.0 are released there. These two then start to pass.
       - id: central-empty
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         env:
-          BALLERINA_DEV_CENTRAL: false
+          BALLERINA_STAGE_CENTRAL: false
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/single
           category: central-empty
       - id: central-latest
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         env:
-          BALLERINA_DEV_CENTRAL: false
+          BALLERINA_STAGE_CENTRAL: false
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/single
@@ -269,7 +272,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/spy-bal
       - id: missing
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -286,7 +289,7 @@ jobs:
           : > "$RUNNER_TEMP/bal-calls.log"
           finish
       - id: active
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -306,7 +309,7 @@ jobs:
           : > "$RUNNER_TEMP/bal-calls.log"
           finish
       - id: inactive
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -330,7 +333,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: first
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -342,12 +345,12 @@ jobs:
         run: |
           source .github/scripts/checks.sh
           expect_passed first
-          KEPT="$TOOLS/dev-central-scan-tool-for-ballerina-2201.13.5"
+          KEPT="$TOOLS/stage-central-scan-tool-for-ballerina-2201.13.5"
           same "kept answer" "$(cat "$KEPT")" "$(active_tool)"
           printf '1.0.0' > "$KEPT"
           finish
       - id: second
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders

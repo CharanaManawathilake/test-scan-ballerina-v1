@@ -1,7 +1,8 @@
 # scan-ballerina v1 test workflows
 
-Workflows that try [`ballerina-platform/scan-ballerina`](https://github.com/ballerina-platform/scan-ballerina) `v1.0.0-alpha.1`
-against its [release checklist](https://github.com/ballerina-platform/scan-ballerina/issues/29). Each job is named after the
+Workflows that try [`ballerina-platform/scan-ballerina`](https://github.com/ballerina-platform/scan-ballerina) `v1.0.0-beta.1`
+against its [release checklist](https://github.com/ballerina-platform/scan-ballerina/issues/42). The workflows of the
+`v1.0.0-alpha.1` test ([#29](https://github.com/ballerina-platform/scan-ballerina/issues/29)) are at the tag `checklist-v1.0.0-alpha.1`. Each job is named after the
 checklist item it covers, such as `05.03`, and ends with a step that checks the outputs, the SARIF file and the files left behind.
 
 The packages have findings, hard-coded credentials and broken settings on purpose. The credentials are not real.
@@ -32,13 +33,13 @@ scenarios/  empty between runs
 .github/actions/sonarqube       a disposable SonarQube with the Ballerina plugin, behind an https proxy
 ```
 
-The workflows set `BALLERINA_DEV_CENTRAL: true`, since `bal scan` 1.x is not on Ballerina Central yet. The SonarQube server
+The workflows set `BALLERINA_STAGE_CENTRAL: true`, since `bal scan` 1.x is only on Ballerina staging Central until GA. The SonarQube server
 runs inside the job with its default password, on the loopback interface, and no workflow uses a secret. `12-sonarqube-server`
 runs all its tests in one job, so that they share one server. `14-runners` starts one per operating system.
 
 ## Gap workflows
 
-`20` to `22` cover the checklist items that the workflows above left untested or partly tested. Their jobs are named
+These were written for the alpha and still pin `v1.0.0-alpha.1`. `20` to `22` cover the checklist items that the workflows above left untested or partly tested. Their jobs are named
 after the item with a letter, such as `12.07b`.
 
 | Workflow | Starts on |

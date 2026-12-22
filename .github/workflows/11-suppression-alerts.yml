@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 concurrency:
   group: suppressions-${{ github.ref }}
 
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: suppressions
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: scenarios
@@ -57,7 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: suppressions
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: scenarios

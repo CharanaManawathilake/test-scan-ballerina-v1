@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 
 jobs:
   j03-02:
@@ -13,39 +13,39 @@ jobs:
       - uses: actions/checkout@v7
       - id: missing-path
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders, packages/nowhere
           category: missing-path
       - id: file-path
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders/main.bal
           category: file-path
       - id: outside-path
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: ..
           category: outside-path
       - id: absolute-exclude
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good
           exclude-paths: /packages/good/orders
           category: absolute-exclude
       - id: unknown-platform
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders
           platforms: github-code-scanning, sonarcloud
           category: unknown-platform
       - id: both-rules
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders
           include-rules: ballerina:1
@@ -53,42 +53,42 @@ jobs:
           category: both-rules
       - id: malformed-include
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders
           include-rules: ballerina:1, checkpanic
           category: malformed-include
       - id: malformed-exclude
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders
           exclude-rules: ballerina:one
           category: malformed-exclude
       - id: unknown-severity
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders
           fail-on-severity: critical
           category: unknown-severity
       - id: count-zero
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders
           fail-on-count: 0
           category: count-zero
       - id: count-fraction
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders
           fail-on-count: 1.5
           category: count-fraction
       - id: not-boolean
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/good/orders
           exclude-tests: 'yes'
@@ -118,14 +118,14 @@ jobs:
       - uses: actions/checkout@v7
       # packages/empty has no package, so these end once the inputs were accepted.
       - id: no-platform
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/empty
           platforms: ''
           fail-on-severity: none
           category: no-platform
       - id: both-platforms
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/empty
           platforms: github-code-scanning, sonarqube
@@ -137,20 +137,20 @@ jobs:
               token: dummy-token
           category: both-platforms
       - id: medium
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/empty
           fail-on-severity: medium
           fail-on-count: 250
           category: medium
       - id: high
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/empty
           fail-on-severity: high
           category: high
       - id: sarif-only
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -173,7 +173,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: category
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -181,7 +181,7 @@ jobs:
           exclude-paths: nothing/$(touch $RUNNER_TEMP/pwned-4)
       - id: rejected
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: $(touch $RUNNER_TEMP/pwned-5)
           paths: packages/$(touch $RUNNER_TEMP/pwned-7)

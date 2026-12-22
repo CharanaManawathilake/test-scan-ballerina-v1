@@ -9,7 +9,7 @@ inputs:
     default: 26.11.0.134175
   plugin-version:
     description: Version of the server and platform plugins.
-    default: 1.0.0-alpha.1
+    default: 1.0.0-beta.1
   plugin-dir:
     description: A folder with sonar-ballerina-plugin.jar and sonar-platform-plugin.jar to use in place of plugin-version.
     default: ''

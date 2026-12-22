@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 
 jobs:
   j14-01:
@@ -22,7 +22,7 @@ jobs:
       - id: sonarqube
         uses: ./.github/actions/sonarqube
       - id: end-to-end
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good
@@ -57,6 +57,8 @@ jobs:
           while IFS= read -r uri; do check "$uri is a file of the repository" git ls-files --error-unmatch -- "$uri"; done <<< "$URIS"
           same "SonarQube projects" "$(jq '.sonarqube | length' <<< "$(out end-to-end uploads)")" 5
           expect_issues lab-orders "ballerina:1 main.bal:5"
+          # #35: the Windows runner has no unzip, so SonarScanner is extracted with 7-Zip or PowerShell.
+          echo "unzip on the runner: $(command -v unzip || echo none)"
           expect_clean
           finish
 
@@ -70,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: shared
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -102,7 +104,7 @@ jobs:
           if command -v yq; then exit 1; fi
       - uses: actions/checkout@v7
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/single

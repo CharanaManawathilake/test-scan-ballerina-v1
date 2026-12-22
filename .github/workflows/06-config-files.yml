@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 
 jobs:
   j06-01:
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: full
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/config/full
@@ -20,26 +20,26 @@ jobs:
       # [suppression] requireReason, and a suppression without a reason.
       - id: strict
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/config/strict
           category: strict
       - id: workspace
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/workspace
           category: workspace
       # A member listed on its own still uses the Scan.toml of its workspace.
       - id: member
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/workspace/shipping
           category: member
       - id: local
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/config/local
@@ -69,7 +69,7 @@ jobs:
         run: 'sha256sum packages/config/remote/Ballerina.toml | tee "$RUNNER_TEMP/before.sha256"'
       - uses: ./.github/actions/spy-bal
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/config/remote
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/checkout@v7
       - id: scan
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           paths: packages/config/invalid
           platforms: ${{ matrix.platforms }}
@@ -129,7 +129,7 @@ jobs:
       - uses: ./.github/actions/spy-bal
       - id: failing
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/config/remote
@@ -149,7 +149,7 @@ jobs:
       - id: stalled
         continue-on-error: true
         timeout-minutes: 1
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         env:
           SPY_STALL: true
         with:
@@ -172,7 +172,7 @@ jobs:
           fi
           finish
       - id: next
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -199,7 +199,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ballerina-platform/scan-ballerina
-          ref: v1.0.0-alpha.1
+          ref: v1.0.0-beta.1
           path: .scan-work
       - name: Stop a run before it restores its files
         shell: bash
@@ -217,7 +217,7 @@ jobs:
             kill -9 $$' || true
           if sha256sum --quiet -c "$RUNNER_TEMP/before.sha256"; then exit 1; fi
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders

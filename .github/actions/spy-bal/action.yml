@@ -18,7 +18,7 @@ runs:
         # SPY_STALL on a step keeps its bal scan from ending, so that the step times out during the scan.
         cat > "$RUNNER_TEMP/spy/bal" << SPY
         #!/usr/bin/env bash
-        printf 'DEV_CENTRAL=%s JSON_PARAMS=%s bal %s\n' "\${BALLERINA_DEV_CENTRAL:-unset}" "\${SONAR_SCANNER_JSON_PARAMS:-unset}" "\$*" >> "$RUNNER_TEMP/bal-calls.log"
+        printf 'STAGE_CENTRAL=%s JSON_PARAMS=%s bal %s\n' "\${BALLERINA_STAGE_CENTRAL:-unset}" "\${SONAR_SCANNER_JSON_PARAMS:-unset}" "\$*" >> "$RUNNER_TEMP/bal-calls.log"
         if [ "\${1:-}" = scan ] && [ -n "\${SPY_STALL:-}" ]; then sleep 600; fi
         # SPY_NO_SONAR on a step makes its SonarQube scan succeed without running, so SonarScanner submits nothing.
         if [ "\${1:-}" = scan ] && [ -n "\${SPY_NO_SONAR:-}" ] && [[ " \$* " == *" --platforms=sonarqube "* ]]; then exit 0; fi

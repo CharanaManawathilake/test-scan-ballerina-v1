@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 
 jobs:
   # A dispatch on main gives code scanning the analysis it compares the pull request with.
@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: pull-request
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/severity/medium, scenarios
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v7
       # Code scanning takes a category once per job, so the second upload fails. A read-only token does not: it can upload in a pull request.
       - id: first
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: scenarios
@@ -53,7 +53,7 @@ jobs:
           category: denied
       - id: denied
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: scenarios

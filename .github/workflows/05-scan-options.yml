@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 
 jobs:
   j05-01:
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/spy-bal
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/gated, packages/good/orders
@@ -37,20 +37,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: excluded
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/with-tests
           category: excluded
       - id: included
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/with-tests
           exclude-tests: false
           category: included
       - id: configured
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/tests-configured
@@ -77,28 +77,28 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: include
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/single
           include-rules: ballerina:1, ballerina:7
           category: include
       - id: exclude
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/single
           exclude-rules: ballerina:1,ballerina:7
           category: exclude
       - id: include-added
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/ruled-include
           include-rules: ballerina:10
           category: include-added
       - id: exclude-added
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/ruled-exclude
@@ -106,7 +106,7 @@ jobs:
           category: exclude-added
       - id: include-conflict
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/ruled-exclude
@@ -114,7 +114,7 @@ jobs:
           category: include-conflict
       - id: exclude-conflict
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/ruled-include
@@ -141,7 +141,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/spy-bal
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/suppressed, packages/good/orders
@@ -166,7 +166,7 @@ jobs:
       - uses: actions/checkout@v7
       - id: scan
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/broken, packages/good/orders, packages/good/payments

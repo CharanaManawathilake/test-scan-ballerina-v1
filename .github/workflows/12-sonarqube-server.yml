@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 
 jobs:
   # One job, so that every test uses the same SonarQube: jobs run on different machines and would each start their own.
@@ -27,7 +27,7 @@ jobs:
       - name: 12.01 app
         id: app
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/sonar/app
@@ -51,7 +51,7 @@ jobs:
           source .github/scripts/sonar.sh
           expect_passed app
           expect_counts app 0 0 1 1 1
-          same "plugin" "$(setting app packages/sonar/app plugin)" "version 1.0.0-alpha.1"
+          same "plugin" "$(setting app packages/sonar/app plugin)" "version 1.0.0-beta.1"
           expect_issues lab-app "ballerina:1 main.bal:7"
           same "project name" "$(sonar_api '/api/components/show?component=lab-app' | jq -r .component.name)" "Lab App"
           same "another setting of sonar-project.properties" "$(sonar_api '/api/components/show?component=lab-app' | jq -r .component.description)" "Kept from the properties file"
@@ -72,7 +72,7 @@ jobs:
         continue-on-error: true
         env:
           SONAR_SCANNER_JSON_PARAMS: ''
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -108,7 +108,7 @@ jobs:
       - name: 12.05 config-path
         id: config-path
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -123,7 +123,7 @@ jobs:
       - name: 12.05 config-url
         id: config-url
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -138,7 +138,7 @@ jobs:
       - name: 12.05 config-version
         id: config-version
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -148,12 +148,12 @@ jobs:
               host-url: ${{ steps.sonarqube.outputs.url-a }}
               token: '${{ steps.sonarqube.outputs.token-a }}'
               project-key: config-version
-              plugin-version: 1.0.0-alpha.1
+              plugin-version: 1.0.0-beta.1
           category: config-version
       - name: 12.05 config-latest
         id: config-latest
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -169,7 +169,7 @@ jobs:
       - name: 12.05 toml-path
         id: toml-path
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/sonar/plugin-path
@@ -182,7 +182,7 @@ jobs:
       - name: 12.05 toml-url
         id: toml-url
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/sonar/plugin-url
@@ -206,7 +206,7 @@ jobs:
           for id in config-path config-url config-version config-latest toml-path toml-url; do expect_passed "$id"; done
           same "config-path" "$(setting config-path packages/good/orders plugin)" "file packages/sonar/plugin-path/plugins/sonar-platform-plugin.jar"
           same "config-url" "$(setting config-url packages/good/orders plugin)" "url https://localhost:9443/files/sonar-platform-plugin.jar"
-          same "config-version" "$(setting config-version packages/good/orders plugin)" "version 1.0.0-alpha.1"
+          same "config-version" "$(setting config-version packages/good/orders plugin)" "version 1.0.0-beta.1"
           same "config-latest" "$(setting config-latest packages/good/orders plugin)" "version latest"
           same "toml-path" "$(setting toml-path packages/sonar/plugin-path plugin)" "file packages/sonar/plugin-path/plugins/sonar-platform-plugin.jar"
           same "toml-url" "$(setting toml-url packages/sonar/plugin-url plugin)" "url https://localhost:9443/files/sonar-platform-plugin.jar"
@@ -219,7 +219,7 @@ jobs:
       - name: 12.08 several
         id: several
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders, packages/good/payments, packages/sonar/properties
@@ -245,7 +245,7 @@ jobs:
       - name: 12.08 host-from-properties
         id: host-from-properties
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/sonar/properties
@@ -288,7 +288,7 @@ jobs:
       - name: 12.24 rejected
         id: rejected
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders, packages/good/payments
@@ -308,7 +308,7 @@ jobs:
       - name: 12.24 unreachable
         id: unreachable
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -342,10 +342,59 @@ jobs:
           finish
 
       # ---- 12.29 ----
-      - name: 12.29 members
+      # shipping matches exclude-paths, so it is left out of the SARIF file, but the workspace reports it to SonarQube.
+      - name: 12.29 Mark the bal calls so far
+        shell: bash
+        run: wc -l < "$RUNNER_TEMP/bal-calls.log" > "$RUNNER_TEMP/calls-before-12-29"
+      - name: 12.29 workspace
+        id: workspace
+        continue-on-error: true
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
+        with:
+          ballerina-version: 2201.13.5
+          paths: packages/workspace
+          exclude-paths: packages/workspace/shipping
+          platforms: sonarqube
+          platform-config: |
+            sonarqube:
+              host-url: ${{ steps.sonarqube.outputs.url-a }}
+              token: '${{ steps.sonarqube.outputs.token-a }}'
+              packages:
+                - path: packages/workspace
+                  project-key: lab-workspace
+          category: workspace
+      - name: 12.29 Check
+        id: check-12-29
+        continue-on-error: true
+        shell: bash
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          source .github/scripts/checks.sh
+          begin 12.29 workspace
+          source .github/scripts/sonar.sh
+          expect_passed workspace
+          expect_counts workspace 0 0 1 0 2
+          expect_findings workspace "ballerina:1 packages/workspace/billing/main.bal"
+          CALLS="$(tail -n +"$(($(cat "$RUNNER_TEMP/calls-before-12-29") + 1))" "$RUNNER_TEMP/bal-calls.log")"
+          echo "$CALLS"
+          same "SonarQube passes" "$(grep -c -- '--platforms=sonarqube' <<< "$CALLS")" 1
+          same "analyses of lab-workspace" "$(sonar_api '/api/project_analyses/search?project=lab-workspace' | jq '.analyses | length')" 1
+          # The workspace's Scan.toml excludes ballerina:10, and SonarQube gets both members, shipping included.
+          issues lab-workspace
+          same "lab-workspace: SonarQube issues" "$(issues lab-workspace | wc -l | tr -d ' ')" 2
+          check "billing is in the project" grep -q '^ballerina:1 .*billing/main.bal:5$' <<< "$(issues lab-workspace)"
+          check "shipping is in the project" grep -q '^ballerina:1 .*shipping/main.bal:5$' <<< "$(issues lab-workspace)"
+          same "workspace in uploads" "$(upload workspace packages/workspace project-key)" lab-workspace
+          same "files changed in the workspace" "$(git status --porcelain -- packages/workspace)" ""
+          expect_clean
+          finish
+
+      # ---- 12.30 ----
+      - name: 12.30 members
         id: members
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/workspace/billing, packages/workspace/shipping
@@ -360,15 +409,15 @@ jobs:
                 - path: packages/workspace/shipping
                   project-key: lab-shipping
           category: members
-      - name: 12.29 Check
-        id: check-12-29
+      - name: 12.30 Check
+        id: check-12-30
         continue-on-error: true
         shell: bash
         env:
           STEPS: ${{ toJSON(steps) }}
         run: |
           source .github/scripts/checks.sh
-          begin 12.29 members
+          begin 12.30 members
           source .github/scripts/sonar.sh
           expect_passed members
           expect_counts members 0 0 2 0 2
@@ -385,7 +434,7 @@ jobs:
       - name: 12.27 cache
         id: cache
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -423,7 +472,7 @@ jobs:
       - name: 12.22 kept
         id: kept
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -448,6 +497,9 @@ jobs:
           for file in .scannerwork/kept sonar-handoff.sarif sonar-handoff-legacy.json ballerina-static-code-analysis-results.json; do
             same "$file" "$(cat "packages/good/orders/$file")" mine
           done
+          # SonarScanner works outside the package, so .scannerwork keeps only what was there.
+          same ".scannerwork" "$(ls -A packages/good/orders/.scannerwork | paste -sd, -)" kept
+          same "task in uploads" "$(sonar_api "/api/ce/task?id=$(upload kept packages/good/orders task-id)" | jq -r .task.status)" SUCCESS
           check_not "the created Scan.toml was deleted" test -e packages/good/orders/Scan.toml
           finish
 
@@ -458,4 +510,4 @@ jobs:
           STEPS: ${{ toJSON(steps) }}
         run: |
           jq -r 'to_entries[] | select(.key | startswith("check-")) | "\(.key | ltrimstr("check-") | sub("-"; ".")): \(.value.outcome)"' <<< "$STEPS"
-          jq -e '[to_entries[] | select(.key | startswith("check-")) | .value.outcome] | length == 8 and all(. == "success")' <<< "$STEPS"
+          jq -e '[to_entries[] | select(.key | startswith("check-")) | .value.outcome] | length == 9 and all(. == "success")' <<< "$STEPS"

@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 
 jobs:
   # tools/check-action-release.mjs of the playground checks that these are the latest patches.
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: ${{ matrix.ballerina }}
           paths: packages/parity

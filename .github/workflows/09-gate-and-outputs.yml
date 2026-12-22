@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 env:
-  BALLERINA_DEV_CENTRAL: true
+  BALLERINA_STAGE_CENTRAL: true
 
 jobs:
   j09-01:
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/severity, packages/suppressed
@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: high-on-medium
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/severity/medium
@@ -46,7 +46,7 @@ jobs:
           category: high-on-medium
       - id: high-on-high
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/severity
@@ -54,14 +54,14 @@ jobs:
           category: high-on-high
       - id: medium-on-medium
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/severity/medium
           fail-on-severity: medium
           category: medium-on-medium
       - id: medium-on-low
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -70,7 +70,7 @@ jobs:
       # 1 and 2 findings: the gate counts the packages together.
       - id: count-reached
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders, packages/good/payments
@@ -78,7 +78,7 @@ jobs:
           fail-on-count: 3
           category: count-reached
       - id: count-not-reached
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders, packages/good/payments
@@ -86,7 +86,7 @@ jobs:
           fail-on-count: 4
           category: count-not-reached
       - id: count-after-exclude
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders, packages/good/payments
@@ -95,7 +95,7 @@ jobs:
           exclude-paths: packages/good/orders
           category: count-after-exclude
       - id: count-after-suppression
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/suppressed
@@ -127,7 +127,7 @@ jobs:
       - uses: actions/checkout@v7
       - id: gate
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -153,7 +153,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: scan
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/orders
@@ -177,7 +177,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: with-summary
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/suppressed
@@ -186,7 +186,7 @@ jobs:
           artifacts: true
           category: with-summary
       - id: without-summary
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/suppressed
@@ -216,14 +216,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: annotated
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/severity, packages/many
           annotations: true
           category: annotated
       - id: not-annotated
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.13.5
           paths: packages/good/payments
@@ -246,7 +246,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: medium-on-low
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.12.12
           paths: packages/parity
@@ -254,7 +254,7 @@ jobs:
           category: medium-on-low
       - id: low-on-low
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.12.12
           paths: packages/oldest
@@ -262,7 +262,7 @@ jobs:
           category: low-on-low
       - id: count-reached
         continue-on-error: true
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.12.12
           paths: packages/parity, packages/oldest
@@ -270,7 +270,7 @@ jobs:
           fail-on-count: 7
           category: count-reached
       - id: count-not-reached
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.12.12
           paths: packages/parity, packages/oldest
@@ -278,7 +278,7 @@ jobs:
           fail-on-count: 8
           category: count-not-reached
       - id: annotated
-        uses: ballerina-platform/scan-ballerina@v1.0.0-alpha.1
+        uses: ballerina-platform/scan-ballerina@v1.0.0-beta.1
         with:
           ballerina-version: 2201.12.12
           paths: packages/parity

@@ -10,7 +10,7 @@ jobs:
     steps:
       # Dependabot does not propose an update again once its pull request was closed, so each round needs another one.
       # actions/checkout 4 to 7 was closed in the alpha round.
-      - uses: actions/cache@v3
+      - uses: actions/cache@v6
         with:
           path: unused
           key: unused

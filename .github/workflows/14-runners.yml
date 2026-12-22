@@ -52,7 +52,8 @@ jobs:
           source .github/scripts/sonar.sh
           expect_passed end-to-end
           expect_counts end-to-end 0 0 12 0 5
-          URIS="$(jq -r '.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri' "$(sarif end-to-end)" | sort -u)"
+          URIS="$(jq -r '.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri' "$(sarif end-to-end)" | sort -u | tr -d '\r')"
+          check_not "no SARIF path has a carriage return" jq -e '[.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri | test("\r")] | any' "$(sarif end-to-end)"
           check_not "no path has a backslash, a drive or a leading slash" grep -qE '\\|^[A-Za-z]:|^/' <<< "$URIS"
           printf '%q\n' $URIS
           while IFS= read -r uri; do

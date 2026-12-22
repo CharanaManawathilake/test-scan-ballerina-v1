@@ -379,10 +379,11 @@ jobs:
           CALLS="$(tail -n +"$(($(cat "$RUNNER_TEMP/calls-before-12-29") + 1))" "$RUNNER_TEMP/bal-calls.log")"
           echo "$CALLS"
           same "SonarQube passes" "$(grep -c -- '--platforms=sonarqube' <<< "$CALLS")" 1
-          same "analyses of lab-workspace" "$(sonar_api '/api/project_analyses/search?project=lab-workspace' | jq '.analyses | length')" 1
           # The workspace's Scan.toml excludes ballerina:10, and SonarQube gets both members, shipping included.
           issues lab-workspace
           same "lab-workspace: SonarQube issues" "$(issues lab-workspace | wc -l | tr -d ' ')" 2
+          # After issues, which waits for the server to process the analysis.
+          same "analyses of lab-workspace" "$(sonar_api '/api/project_analyses/search?project=lab-workspace' | jq '.analyses | length')" 1
           check "billing is in the project" grep -q '^ballerina:1 .*billing/main.bal:5$' <<< "$(issues lab-workspace)"
           check "shipping is in the project" grep -q '^ballerina:1 .*shipping/main.bal:5$' <<< "$(issues lab-workspace)"
           same "workspace in uploads" "$(upload workspace packages/workspace project-key)" lab-workspace

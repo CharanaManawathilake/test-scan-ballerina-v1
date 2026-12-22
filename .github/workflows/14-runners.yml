@@ -54,7 +54,11 @@ jobs:
           expect_counts end-to-end 0 0 12 0 5
           URIS="$(jq -r '.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri' "$(sarif end-to-end)" | sort -u)"
           check_not "no path has a backslash, a drive or a leading slash" grep -qE '\\|^[A-Za-z]:|^/' <<< "$URIS"
-          while IFS= read -r uri; do check "$uri is a file of the repository" git ls-files --error-unmatch -- "$uri"; done <<< "$URIS"
+          printf '%q\n' $URIS
+          while IFS= read -r uri; do
+            git ls-files --error-unmatch -- "$uri" < /dev/null || echo "git ls-files: exit $? for $(printf '%q' "$uri")"
+            check "$uri is a file of the repository" git ls-files --error-unmatch -- "$uri" < /dev/null
+          done <<< "$URIS"
           same "SonarQube projects" "$(jq '.sonarqube | length' <<< "$(out end-to-end uploads)")" 5
           expect_issues lab-orders "ballerina:1 main.bal:5"
           # #35: the Windows runner has no unzip, so SonarScanner is extracted with 7-Zip or PowerShell.
